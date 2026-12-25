@@ -1,1320 +1,334 @@
-import React, {
-  useState,
-} from 'react';
-
-import { useCRM } from '../context/CRMContext';
-
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
-  FileSpreadsheet,
+  CalendarCheck,
+  CreditCard,
   Download,
+  FileSpreadsheet,
   Printer,
-  TrendingUp,
-  DollarSign,
   Receipt,
+  TrendingUp,
+  Users,
 } from 'lucide-react';
-
 import jsPDF from 'jspdf';
-
 import * as XLSX from 'xlsx';
-
-
-export const ReportsPage:
-  React.FC = () => {
-    const {
-      financials,
-      students,
-      expenses,
-      settings,
-    } = useCRM();
-
-
-    const [
-      timeframe,
-      setTimeframe,
-    ] = useState<
-      | 'Daily'
-      | 'Weekly'
-      | 'Monthly'
-      | 'Yearly'
-    >('Monthly');
-
-
-    const formatMoney = (
-      value: number
-    ) => {
-      return `${Number(value || 0).toLocaleString()} so‘m`;
-    };
-
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // EXPORT PDF
-    // ─────────────────────────────────────────────────────────────────────────
-
-    const handleExportPDF = () => {
-      const doc =
-        new jsPDF();
-
-      doc.setFont(
-        'helvetica',
-        'bold'
-      );
-
-      doc.setFontSize(
-        20
-      );
-
-      doc.text(
-        settings.centerName,
-        14,
-        20
-      );
-
-
-      doc.setFontSize(
-        12
-      );
-
-      doc.setFont(
-        'helvetica',
-        'normal'
-      );
-
-      doc.text(
-        `Financial & Academic Report (${timeframe})`,
-        14,
-        28
-      );
-
-      doc.text(
-        `Date: ${new Date().toLocaleDateString()}`,
-        14,
-        34
-      );
-
-
-      doc.line(
-        14,
-        38,
-        196,
-        38
-      );
-
-
-      doc.setFontSize(
-        14
-      );
-
-      doc.setFont(
-        'helvetica',
-        'bold'
-      );
-
-      doc.text(
-        'Executive Summary Metrics:',
-        14,
-        48
-      );
-
-
-      doc.setFontSize(
-        11
-      );
-
-      doc.setFont(
-        'helvetica',
-        'normal'
-      );
-
-      doc.text(
-        `Total Active Students: ${financials.activeStudents} / ${financials.totalStudents}`,
-        14,
-        58
-      );
-
-      doc.text(
-        `Paid Revenue Collected: ${financials.paidIncome.toLocaleString()} so‘m`,
-        14,
-        66
-      );
-
-      doc.text(
-        `Unpaid Fee Pending: ${financials.unpaidIncome.toLocaleString()} so‘m`,
-        14,
-        74
-      );
-
-      doc.text(
-        `Total Operational Expenses: ${financials.expensesTotal.toLocaleString()} so‘m`,
-        14,
-        82
-      );
-
-      doc.text(
-        `Net Center Profit: ${financials.netProfit.toLocaleString()} so‘m`,
-        14,
-        90
-      );
-
-      doc.text(
-        `Overall Class Attendance Rate: ${financials.overallAttendancePercentage}%`,
-        14,
-        98
-      );
-
-
-      doc.save(
-        `LUMOS_CRM_Report_${timeframe}_${new Date()
-          .toISOString()
-          .split('T')[0]}.pdf`
-      );
-    };
-
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // EXPORT EXCEL
-    // ─────────────────────────────────────────────────────────────────────────
-
-    const handleExportExcel = () => {
-      const reportData =
-        students.map(
-          student => ({
-            ID:
-              student.id,
-
-            Name:
-              student.fullName,
-
-            Group:
-              student.groupName,
-
-            Teacher:
-              student.teacherName,
-
-            Phone:
-              student.phone,
-
-            ParentPhone:
-              student.parentPhone,
-
-            MonthlyFee:
-              student.monthlyFee,
-
-            Status:
-              student.status,
-
-            AugustPaid:
-              student.payments[
-                'August'
-              ]?.amountPaid ||
-              0,
-
-            AugustStatus:
-              student.payments[
-                'August'
-              ]?.status ||
-              'Unpaid',
-          })
-        );
-
-
-      const worksheet =
-        XLSX.utils.json_to_sheet(
-          reportData
-        );
-
-
-      const workbook =
-        XLSX.utils.book_new();
-
-
-      XLSX.utils.book_append_sheet(
-        workbook,
-        worksheet,
-        'Students & Payments'
-      );
-
-
-      XLSX.writeFile(
-        workbook,
-        `LUMOS_Students_Report_${new Date()
-          .toISOString()
-          .split('T')[0]}.xlsx`
-      );
-    };
-
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // PRINT
-    // ─────────────────────────────────────────────────────────────────────────
-
-    const handlePrint = () => {
-      window.print();
-    };
-
-
-    return (
-      <div
-        className="
-          mx-auto
-          w-full
-          max-w-7xl
-          space-y-4
-          px-3
-          py-4
-
-          sm:space-y-5
-          sm:px-5
-          sm:py-5
-
-          lg:space-y-6
-          lg:px-6
-          lg:py-6
-
-          xl:px-8
-          xl:py-8
-
-          print:max-w-none
-          print:p-0
-        "
-      >
-        {/* HEADER */}
-
-        <div
-          className="
-            flex
-            flex-col
-            gap-4
-
-            print:hidden
-
-            lg:flex-row
-            lg:items-center
-            lg:justify-between
-          "
-        >
-          <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-              Hisobot
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Markazlar bo‘yicha umumiy hisobotlar
-            </p>
-          </div>
-
-
-          {/* EXPORT ACTIONS */}
-
-          <div
-            className="
-              grid
-              w-full
-              grid-cols-1
-              gap-2
-
-              sm:grid-cols-3
-
-              lg:w-auto
-            "
-          >
-            <button
-              type="button"
-              onClick={
-                handleExportPDF
-              }
-              className="
-                flex
-                cursor-pointer
-                items-center
-                justify-center
-                gap-2
-                rounded-xl
-                bg-rose-600
-                px-4 py-2.5
-                text-xs
-                font-bold
-                text-white
-                shadow-md
-                shadow-rose-600/20
-                transition-all
-
-                hover:bg-rose-700
-
-                active:scale-[0.98]
-              "
-            >
-              <Download
-                className="
-                  h-4 w-4
-                  shrink-0
-                "
-              />
-
-              Export PDF
-            </button>
-
-
-            <button
-              type="button"
-              onClick={
-                handleExportExcel
-              }
-              className="
-                flex
-                cursor-pointer
-                items-center
-                justify-center
-                gap-2
-                rounded-xl
-                bg-emerald-600
-                px-4 py-2.5
-                text-xs
-                font-bold
-                text-white
-                shadow-md
-                shadow-emerald-600/20
-                transition-all
-
-                hover:bg-emerald-700
-
-                active:scale-[0.98]
-              "
-            >
-              <FileSpreadsheet
-                className="
-                  h-4 w-4
-                  shrink-0
-                "
-              />
-
-              Export Excel
-            </button>
-
-
-            <button
-              type="button"
-              onClick={
-                handlePrint
-              }
-              className="
-                flex
-                cursor-pointer
-                items-center
-                justify-center
-                gap-2
-                rounded-xl
-                bg-slate-800
-                px-4 py-2.5
-                text-xs
-                font-bold
-                text-white
-                transition-all
-
-                hover:bg-slate-900
-
-                active:scale-[0.98]
-
-                dark:bg-slate-700
-                dark:hover:bg-slate-600
-              "
-            >
-              <Printer
-                className="
-                  h-4 w-4
-                  shrink-0
-                "
-              />
-
-              Print
-            </button>
-          </div>
-        </div>
-
-
-        {/* PRINT HEADER */}
-
-        <div
-          className="
-            hidden
-
-            print:block
-          "
-        >
-          <h1
-            className="
-              text-2xl
-              font-bold
-            "
-          >
-            {settings.centerName}
-          </h1>
-
-          <p
-            className="
-              mt-1
-              text-sm
-            "
-          >
-            Financial & Academic
-            Report ({timeframe})
-          </p>
-
-          <p
-            className="
-              mt-1
-              text-xs
-            "
-          >
-            {new Date().toLocaleDateString()}
+import { Button } from '../components/ui/Button';
+import { useCRM } from '../context/CRMContext';
+import {
+  calculateReportByTimeframe,
+  formatUzs,
+  ReportTimeframe,
+} from '../lib/crmUtils';
+
+const TIMEFRAME_LABELS: Record<ReportTimeframe, string> = {
+  Daily: 'Kunlik',
+  Weekly: 'Haftalik',
+  Monthly: 'Oylik',
+  Yearly: 'Yillik',
+};
+
+export const ReportsPage: React.FC = () => {
+  const {
+    financials,
+    students,
+    groups,
+    teachers,
+    expenses,
+    attendanceRecords,
+    settings,
+  } = useCRM();
+
+  const [timeframe, setTimeframe] = useState<ReportTimeframe>('Monthly');
+
+  const report = useMemo(
+    () =>
+      calculateReportByTimeframe(
+        students,
+        expenses,
+        attendanceRecords,
+        timeframe,
+        financials.currentAcademicMonth
+      ),
+    [students, expenses, attendanceRecords, timeframe, financials.currentAcademicMonth]
+  );
+
+  const expenseByCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    report.filteredExpenses.forEach((e) => {
+      map.set(e.category, (map.get(e.category) ?? 0) + (Number(e.amount) || 0));
+    });
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [report.filteredExpenses]);
+
+  const handleExportPDF = () => {
+    const doc = new jsPDF();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text(settings.centerName || 'LUMOS O‘quv Markazi', 14, 20);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    doc.text(
+      `Moliyaviy va akademik hisobot (${TIMEFRAME_LABELS[timeframe]}: ${report.fromDate} - ${report.toDate})`,
+      14,
+      28
+    );
+    doc.line(14, 33, 196, 33);
+
+    let y = 44;
+    const rows = [
+      ['Jami o‘quvchilar / Faol:', `${financials.totalStudents} / ${financials.activeStudents}`],
+      ['Jami o‘qituvchilar / Guruhlar:', `${teachers.length} / ${groups.length}`],
+      [`Qabul qilingan tushum (${report.paymentTransactionsCount} ta):`, formatUzs(report.paidIncome)],
+      [`Joriy oy qarzdorlik (${report.unpaidCount} ta):`, formatUzs(report.unpaidIncome)],
+      [`Davr xarajatlari (${report.expensesCount} ta):`, formatUzs(report.expensesTotal)],
+      ['Sof natija (Tushum - Xarajat):', formatUzs(report.netProfit)],
+      [`Davomat ko‘rsatkichi (${report.attendanceCount} yozuv):`, `${report.attendanceRate}%`],
+    ];
+
+    rows.forEach(([label, val]) => {
+      doc.setFont('helvetica', 'normal');
+      doc.text(label, 14, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(val, 196, y, { align: 'right' });
+      y += 9;
+    });
+
+    doc.save(`LUMOS_Hisobot_${timeframe}_${report.toDate}.pdf`);
+  };
+
+  const handleExportExcel = () => {
+    const month = financials.currentAcademicMonth;
+
+    const studentRows = students.map((student) => {
+      const monthPayment = student.payments?.[month];
+      const totalPaidAllMonths = Object.values(student.payments || {}).reduce((sum, p) => {
+        if (p && (p.status === 'Paid' || p.status === 'Discount')) {
+          return sum + (Number(p.amountPaid) || 0);
+        }
+        return sum;
+      }, 0);
+
+      return {
+        ID: student.id,
+        FIO: student.fullName,
+        Guruh: student.groupName,
+        Ustoz: student.teacherName,
+        Telefon: student.phone,
+        OtaOnaTelefoni: student.parentPhone,
+        OylikTolov: student.monthlyFee,
+        Holat: student.status,
+        [`${month}_Holat`]: monthPayment?.status || 'Unpaid',
+        [`${month}_Summa`]: monthPayment?.amountPaid || 0,
+        JamiTolangan: totalPaidAllMonths,
+      };
+    });
+
+    const expenseRows = report.filteredExpenses.map((e) => ({
+      ID: e.id,
+      Nomi: e.title,
+      Kategoriya: e.category,
+      Summa: e.amount,
+      Sana: e.date,
+      Usul: e.paymentMethod,
+      Masul: e.requestedBy,
+    }));
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(studentRows),
+      'Oquvchilar va Tolovlar'
+    );
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(expenseRows.length > 0 ? expenseRows : [{ Eslatma: 'Bu davrda xarajat yo‘q' }]),
+      'Xarajatlar'
+    );
+
+    XLSX.writeFile(workbook, `LUMOS_Hisobot_${timeframe}_${report.toDate}.xlsx`);
+  };
+
+  return (
+    <div className="min-h-full bg-[#F8F6F2] text-[#1F2937] p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
+        <div>
+          <h1 className="text-2xl font-bold text-[#1F2937] tracking-tight">Hisobotlar</h1>
+          <p className="text-sm text-[#667085] mt-1">
+            Haqiqiy to‘lovlar, xarajatlar va davomat ko‘rsatkichlari ({report.fromDate} — {report.toDate})
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex bg-white border border-[#E7E1D8] rounded-xl p-1">
+            {(['Daily', 'Weekly', 'Monthly', 'Yearly'] as ReportTimeframe[]).map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                onClick={() => setTimeframe(tf)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  timeframe === tf
+                    ? 'bg-[#6F1028] text-white'
+                    : 'text-[#667085] hover:text-[#1F2937]'
+                }`}
+              >
+                {TIMEFRAME_LABELS[tf]}
+              </button>
+            ))}
+          </div>
 
-        {/* TIMEFRAME */}
-
-        <div
-          className="
-            rounded-2xl
-            border
-            border-slate-200/60
-            bg-white
-            p-2
-            shadow-sm
-
-            dark:border-slate-800
-            dark:bg-slate-900
-
-            print:hidden
-          "
-        >
-          <div
-            className="
-              grid
-              grid-cols-2
-              gap-1.5
-
-              sm:grid-cols-4
-
-              md:w-fit
-            "
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleExportPDF}
+            leftIcon={<Download className="w-4 h-4" />}
           >
-            {(
-              [
-                'Daily',
-                'Weekly',
-                'Monthly',
-                'Yearly',
-              ] as const
-            ).map(
-              option => (
-                <button
-                  type="button"
-                  key={
-                    option
-                  }
-                  onClick={() =>
-                    setTimeframe(
-                      option
-                    )
-                  }
-                  className={`
-                    cursor-pointer
-                    rounded-xl
-                    px-3 py-2.5
-                    text-[10px]
-                    font-bold
-                    transition-all
+            PDF eksport
+          </Button>
+          <Button
+            variant="gold"
+            size="sm"
+            onClick={handleExportExcel}
+            leftIcon={<FileSpreadsheet className="w-4 h-4" />}
+          >
+            Excel eksport
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            leftIcon={<Printer className="w-4 h-4" />}
+          >
+            Chop etish
+          </Button>
+        </div>
+      </div>
 
-                    sm:px-4
-                    sm:text-xs
+      {/* KPI Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-5">
+          <div className="flex items-center justify-between text-[#16A36A]">
+            <span className="text-xs font-semibold text-[#667085]">Davr tushumi</span>
+            <CreditCard className="w-4 h-4" />
+          </div>
+          <p className="text-2xl font-bold text-[#16A36A] mt-2">{formatUzs(report.paidIncome)}</p>
+          <p className="text-xs text-[#667085] mt-1">
+            {report.paymentTransactionsCount} ta tasdiqlangan to‘lov
+          </p>
+        </div>
 
-                    ${
-                      timeframe ===
-                      option
-                        ? `
-                          bg-[#5A0B1C]
-                          text-white
-                          shadow-sm
-                        `
-                        : `
-                          text-slate-500
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-5">
+          <div className="flex items-center justify-between text-[#C0392B]">
+            <span className="text-xs font-semibold text-[#667085]">Davr xarajatlari</span>
+            <Receipt className="w-4 h-4" />
+          </div>
+          <p className="text-2xl font-bold text-[#C0392B] mt-2">{formatUzs(report.expensesTotal)}</p>
+          <p className="text-xs text-[#667085] mt-1">{report.expensesCount} ta xarajat yozuvi</p>
+        </div>
 
-                          hover:bg-slate-100
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-5">
+          <div className="flex items-center justify-between text-[#6F1028]">
+            <span className="text-xs font-semibold text-[#667085]">Sof foyda</span>
+            <TrendingUp className="w-4 h-4" />
+          </div>
+          <p className="text-2xl font-bold text-[#6F1028] mt-2">{formatUzs(report.netProfit)}</p>
+          <p className="text-xs text-[#667085] mt-1">
+            Joriy qarzdorlik: {formatUzs(report.unpaidIncome)} ({report.unpaidCount} ta)
+          </p>
+        </div>
 
-                          dark:hover:bg-slate-800
-                        `
-                    }
-                  `}
-                >
-                  {option}
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-5">
+          <div className="flex items-center justify-between text-[#8A641C]">
+            <span className="text-xs font-semibold text-[#667085]">Davr davomati</span>
+            <CalendarCheck className="w-4 h-4" />
+          </div>
+          <p className="text-2xl font-bold text-[#1F2937] mt-2">{report.attendanceRate}%</p>
+          <p className="text-xs text-[#667085] mt-1">
+            {report.attendanceCount} ta belgilangan davomat
+          </p>
+        </div>
+      </div>
 
-                  <span
-                    className="
-                      hidden
-
-                      sm:inline
-                    "
-                  >
-                    {' Report'}
-                  </span>
-                </button>
-              )
+      {/* Category Breakdown & Enrollment Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F3EEE7] border-b border-[#E7E1D8] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1F2937] flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-[#6F1028]" />
+              Xarajatlar kategoriyasi ({TIMEFRAME_LABELS[timeframe]})
+            </h3>
+          </div>
+          <div className="p-5">
+            {expenseByCategory.length === 0 ? (
+              <p className="text-xs text-[#667085] text-center py-6">
+                Tanlangan davrda xarajatlar qayd etilmagan.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {expenseByCategory.map(([cat, amount]) => {
+                  const pct =
+                    report.expensesTotal > 0
+                      ? Math.round((amount / report.expensesTotal) * 100)
+                      : 0;
+                  return (
+                    <div key={cat} className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-semibold text-[#1F2937]">{cat}</span>
+                        <span className="font-bold text-[#6F1028]">
+                          {formatUzs(amount)} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#F3EEE7] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#6F1028]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
 
-
-        {/* SUMMARY CARDS */}
-
-        <div
-          className="
-            grid
-            grid-cols-1
-            gap-3
-
-            sm:grid-cols-2
-
-            lg:grid-cols-3
-            lg:gap-5
-          "
-        >
-          {/* REVENUE */}
-
-          <div
-            className="
-              rounded-2xl
-              border
-              border-slate-200/60
-              bg-white
-              p-4
-              shadow-sm
-
-              dark:border-slate-800
-              dark:bg-slate-900
-
-              sm:p-5
-
-              lg:p-6
-            "
-          >
-            <div
-              className="
-                flex
-                items-start
-                justify-between
-                gap-3
-              "
-            >
-              <div
-                className="
-                  min-w-0
-                "
-              >
-                <span
-                  className="
-                    text-[9px]
-                    font-bold
-                    uppercase
-                    tracking-wider
-                    text-slate-400
-
-                    sm:text-xs
-                  "
-                >
-                  Gross Revenue
-                  Collected
-                </span>
-
-                <p
-                  className="
-                    mt-2
-                    truncate
-                    text-2xl
-                    font-black
-                    text-emerald-600
-
-                    dark:text-emerald-400
-
-                    sm:text-3xl
-                  "
-                >
-                  {formatMoney(
-                    financials.paidIncome
-                  )}
-                </p>
-              </div>
-
-
-              <div
-                className="
-                  flex h-10 w-10
-                  shrink-0
-                  items-center
-                  justify-center
-                  rounded-xl
-                  bg-emerald-50
-                  text-emerald-600
-
-                  dark:bg-emerald-950/50
-                "
-              >
-                <DollarSign
-                  className="
-                    h-5 w-5
-                  "
-                />
-              </div>
-            </div>
-
-
-            <span
-              className="
-                mt-3
-                block
-                text-[10px]
-                text-slate-400
-
-                sm:text-xs
-              "
-            >
-              +18.4% compared to
-              last period
-            </span>
-          </div>
-
-
-          {/* EXPENSES */}
-
-          <div
-            className="
-              rounded-2xl
-              border
-              border-slate-200/60
-              bg-white
-              p-4
-              shadow-sm
-
-              dark:border-slate-800
-              dark:bg-slate-900
-
-              sm:p-5
-
-              lg:p-6
-            "
-          >
-            <div
-              className="
-                flex
-                items-start
-                justify-between
-                gap-3
-              "
-            >
-              <div
-                className="
-                  min-w-0
-                "
-              >
-                <span
-                  className="
-                    text-[9px]
-                    font-bold
-                    uppercase
-                    tracking-wider
-                    text-slate-400
-
-                    sm:text-xs
-                  "
-                >
-                  Center Expenses
-                </span>
-
-                <p
-                  className="
-                    mt-2
-                    truncate
-                    text-2xl
-                    font-black
-                    text-rose-600
-
-                    dark:text-rose-400
-
-                    sm:text-3xl
-                  "
-                >
-                  {formatMoney(
-                    financials.expensesTotal
-                  )}
-                </p>
-              </div>
-
-
-              <div
-                className="
-                  flex h-10 w-10
-                  shrink-0
-                  items-center
-                  justify-center
-                  rounded-xl
-                  bg-rose-50
-                  text-rose-600
-
-                  dark:bg-rose-950/50
-                "
-              >
-                <Receipt
-                  className="
-                    h-5 w-5
-                  "
-                />
-              </div>
-            </div>
-
-
-            <span
-              className="
-                mt-3
-                block
-                text-[10px]
-                leading-relaxed
-                text-slate-400
-
-                sm:text-xs
-              "
-            >
-              Includes rent,
-              teacher salaries and
-              equipment
-            </span>
-          </div>
-
-
-          {/* PROFIT */}
-
-          <div
-            className="
-              rounded-2xl
-              border
-              border-slate-200/60
-              bg-white
-              p-4
-              shadow-sm
-
-              dark:border-slate-800
-              dark:bg-slate-900
-
-              sm:col-span-2
-              sm:p-5
-
-              lg:col-span-1
-              lg:p-6
-            "
-          >
-            <div
-              className="
-                flex
-                items-start
-                justify-between
-                gap-3
-              "
-            >
-              <div
-                className="
-                  min-w-0
-                "
-              >
-                <span
-                  className="
-                    text-[9px]
-                    font-bold
-                    uppercase
-                    tracking-wider
-                    text-slate-400
-
-                    sm:text-xs
-                  "
-                >
-                  Net Margin Profit
-                </span>
-
-                <p
-                  className="
-                    mt-2
-                    truncate
-                    text-2xl
-                    font-black
-                    text-slate-900
-
-                    dark:text-white
-
-                    sm:text-3xl
-                  "
-                >
-                  {formatMoney(
-                    financials.netProfit
-                  )}
-                </p>
-              </div>
-
-
-              <div
-                className="
-                  flex h-10 w-10
-                  shrink-0
-                  items-center
-                  justify-center
-                  rounded-xl
-                  bg-purple-50
-                  text-purple-600
-
-                  dark:bg-purple-950/50
-                "
-              >
-                <TrendingUp
-                  className="
-                    h-5 w-5
-                  "
-                />
-              </div>
-            </div>
-
-
-            <span
-              className="
-                mt-3
-                block
-                text-[10px]
-                font-bold
-                text-emerald-600
-
-                sm:text-xs
-              "
-            >
-              Profitability Rate:
-              62%
-            </span>
-          </div>
-        </div>
-
-
-        {/* EXPENSE AUDIT */}
-
-        <section
-          className="
-            rounded-2xl
-            border
-            border-slate-200/60
-            bg-white
-            p-4
-            shadow-sm
-
-            dark:border-slate-800
-            dark:bg-slate-900
-
-            sm:p-5
-
-            lg:p-6
-          "
-        >
-          <div
-            className="
-              mb-4
-            "
-          >
-            <h3
-              className="
-                text-sm
-                font-bold
-                text-slate-900
-
-                dark:text-white
-
-                sm:text-base
-              "
-            >
-              Recent Operating
-              Expenses Audit
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F3EEE7] border-b border-[#E7E1D8] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1F2937] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#8A641C]" />
+              Guruhlar kesimida qamrov
             </h3>
-
-            <p
-              className="
-                mt-1
-                text-[10px]
-                text-slate-400
-
-                sm:text-xs
-              "
-            >
-              {expenses.length}{' '}
-              expense records
-            </p>
           </div>
-
-
-          {/* MOBILE CARDS */}
-
-          <div
-            className="
-              space-y-3
-
-              md:hidden
-
-              print:hidden
-            "
-          >
-            {expenses.length ===
-            0 ? (
-              <div
-                className="
-                  rounded-xl
-                  border
-                  border-dashed
-                  border-slate-300
-                  px-4 py-10
-                  text-center
-                  text-xs
-                  text-slate-400
-
-                  dark:border-slate-700
-                "
-              >
-                No expense records.
-              </div>
+          <div className="divide-y divide-[#E7E1D8]">
+            {groups.length === 0 ? (
+              <p className="p-6 text-xs text-[#667085] text-center">Guruhlar mavjud emas.</p>
             ) : (
-              expenses.map(
-                expense => (
-                  <div
-                    key={
-                      expense.id
-                    }
-                    className="
-                      rounded-xl
-                      border
-                      border-slate-200/70
-                      bg-slate-50/70
-                      p-3
-
-                      dark:border-slate-800
-                      dark:bg-slate-800/30
-                    "
-                  >
-                    <div
-                      className="
-                        flex
-                        items-start
-                        justify-between
-                        gap-3
-                      "
-                    >
-                      <div
-                        className="
-                          min-w-0
-                          flex-1
-                        "
-                      >
-                        <p
-                          className="
-                            truncate
-                            text-xs
-                            font-bold
-                            text-slate-900
-
-                            dark:text-white
-                          "
-                        >
-                          {expense.title}
-                        </p>
-
-                        <p
-                          className="
-                            mt-1
-                            text-[10px]
-                            text-slate-400
-                          "
-                        >
-                          {
-                            expense.category
-                          }
-                        </p>
-                      </div>
-
-
-                      <span
-                        className="
-                          shrink-0
-                          text-xs
-                          font-black
-                          text-rose-600
-
-                          dark:text-rose-400
-                        "
-                      >
-                        {formatMoney(
-                          expense.amount
-                        )}
-                      </span>
+              groups.slice(0, 8).map((g) => {
+                const count = students.filter(
+                  (s) => s.groupId === g.id && (s.status === 'Active' || s.status === 'Trial')
+                ).length;
+                return (
+                  <div key={g.id} className="px-5 py-3 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-semibold text-[#1F2937]">{g.name}</p>
+                      <p className="text-[#667085]">
+                        {g.teacherName} · {g.subject}
+                      </p>
                     </div>
-
-
-                    <div
-                      className="
-                        mt-3
-                        grid
-                        grid-cols-2
-                        gap-3
-                        border-t
-                        border-slate-200/70
-                        pt-3
-
-                        dark:border-slate-700
-                      "
-                    >
-                      <div>
-                        <p
-                          className="
-                            text-[9px]
-                            font-semibold
-                            uppercase
-                            tracking-wider
-                            text-slate-400
-                          "
-                        >
-                          Date
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            text-[10px]
-                            font-semibold
-                            text-slate-700
-
-                            dark:text-slate-300
-                          "
-                        >
-                          {expense.date}
-                        </p>
-                      </div>
-
-
-                      <div>
-                        <p
-                          className="
-                            text-[9px]
-                            font-semibold
-                            uppercase
-                            tracking-wider
-                            text-slate-400
-                          "
-                        >
-                          Method
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            truncate
-                            text-[10px]
-                            font-semibold
-                            text-slate-700
-
-                            dark:text-slate-300
-                          "
-                        >
-                          {
-                            expense.paymentMethod
-                          }
-                        </p>
-                      </div>
+                    <div className="text-right">
+                      <p className="font-bold text-[#6F1028]">
+                        {count} / {g.maxCapacity}
+                      </p>
+                      <p className="text-[#667085]">{formatUzs(g.monthlyFee)}</p>
                     </div>
                   </div>
-                )
-              )
+                );
+              })
             )}
           </div>
-
-
-          {/* TABLET / DESKTOP / PRINT TABLE */}
-
-          <div
-            className="
-              hidden
-              overflow-x-auto
-
-              md:block
-
-              print:block
-            "
-          >
-            <table
-              className="
-                w-full
-                min-w-[720px]
-                text-left
-                text-xs
-              "
-            >
-              <thead
-                className="
-                  bg-slate-50
-                  font-bold
-                  uppercase
-                  tracking-wider
-                  text-slate-500
-
-                  dark:bg-slate-800
-                "
-              >
-                <tr>
-                  <th
-                    className="
-                      p-3
-                    "
-                  >
-                    Title
-                  </th>
-
-                  <th
-                    className="
-                      p-3
-                    "
-                  >
-                    Category
-                  </th>
-
-                  <th
-                    className="
-                      p-3
-                    "
-                  >
-                    Amount
-                  </th>
-
-                  <th
-                    className="
-                      p-3
-                    "
-                  >
-                    Date
-                  </th>
-
-                  <th
-                    className="
-                      p-3
-                    "
-                  >
-                    Method
-                  </th>
-                </tr>
-              </thead>
-
-
-              <tbody
-                className="
-                  divide-y
-                  divide-slate-100
-
-                  dark:divide-slate-800
-                "
-              >
-                {expenses.map(
-                  expense => (
-                    <tr
-                      key={
-                        expense.id
-                      }
-                      className="
-                        transition-colors
-
-                        hover:bg-slate-50
-
-                        dark:hover:bg-slate-800/40
-                      "
-                    >
-                      <td
-                        className="
-                          p-3
-                          font-bold
-                          text-slate-900
-
-                          dark:text-white
-                        "
-                      >
-                        {expense.title}
-                      </td>
-
-                      <td
-                        className="
-                          p-3
-                          text-slate-500
-                        "
-                      >
-                        {
-                          expense.category
-                        }
-                      </td>
-
-                      <td
-                        className="
-                          whitespace-nowrap
-                          p-3
-                          font-bold
-                          text-rose-600
-
-                          dark:text-rose-400
-                        "
-                      >
-                        {formatMoney(
-                          expense.amount
-                        )}
-                      </td>
-
-                      <td
-                        className="
-                          whitespace-nowrap
-                          p-3
-                          text-slate-400
-                        "
-                      >
-                        {expense.date}
-                      </td>
-
-                      <td
-                        className="
-                          p-3
-                          text-slate-500
-                        "
-                      >
-                        {
-                          expense.paymentMethod
-                        }
-                      </td>
-                    </tr>
-                  )
-                )}
-
-
-                {expenses.length ===
-                  0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="
-                        p-10
-                        text-center
-                        font-medium
-                        text-slate-400
-                      "
-                    >
-                      No expense
-                      records.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        </div>
       </div>
-    );
-  };
+    </div>
+  );
+};

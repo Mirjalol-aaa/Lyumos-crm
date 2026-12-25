@@ -1,21 +1,24 @@
-import React, { useState, useMemo } from 'react';
-import { useCRM } from '../../context/CRMContext';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  Calendar,
   FileText,
   Phone,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  UserPlus,
+  Plus,
+  RefreshCw,
   Search,
-  Filter,
-  ArrowRight,
-  MessageSquare,
-  Sparkles,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
+import { showToast } from '../../components/common/Toast';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
+import { useCRM } from '../../context/CRMContext';
+import { formatSupabaseError } from '../../lib/crmUtils';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 interface LeadApplication {
   id: string;
@@ -23,54 +26,87 @@ interface LeadApplication {
   phone: string;
   course: string;
   createdAt: string;
-  status: 'Yangi' | 'Bog‘lanildi' | 'Sinov darsida' | 'Qabul qilindi';
+  status: 'Yangi' | 'Bog‘lanildi' | 'Sinov darsida' | 'Qabul qilindi' | 'Rad etildi';
   notes?: string;
 }
 
-const INITIAL_APPLICATIONS: LeadApplication[] = [
-  {
-    id: 'APP-101',
-    fullName: 'Shavkat Mirzayev',
-    phone: '+998 (90) 111-22-33',
-    course: 'Matematika (Hadicha ustoz)',
-    createdAt: '2025-09-04',
-    status: 'Yangi',
-    notes: 'Sayt orqali bepul sinov darsiga yozilgan',
-  },
-  {
-    id: 'APP-102',
-    fullName: 'Nodira Salimova',
-    phone: '+998 (97) 444-55-66',
-    course: 'Ingliz Tili (Hasanboy ustoz)',
-    createdAt: '2025-09-03',
-    status: 'Bog‘lanildi',
-    notes: 'IELTS ga tayyorgarlik ko‘rmoqchi',
-  },
-  {
-    id: 'APP-103',
-    fullName: 'Bekzod Karimov',
-    phone: '+998 (99) 777-88-99',
-    course: 'Matematika (Hadicha ustoz)',
-    createdAt: '2025-09-01',
-    status: 'Sinov darsida',
-    notes: 'DTM testlariga tayyorgarlik uchun',
-  },
+const STATUS_LIST: LeadApplication['status'][] = [
+  'Yangi',
+  'Bog‘lanildi',
+  'Sinov darsida',
+  'Qabul qilindi',
+  'Rad etildi',
 ];
 
 export const AdminApplicationsPage: React.FC = () => {
-  const { addStudent, setIsAddStudentModalOpen } = useCRM();
-  const [applications, setApplications] = useState<LeadApplication[]>(INITIAL_APPLICATIONS);
+  const { setIsAddStudentModalOpen } = useCRM();
+  const [applications, setApplications] = useState<LeadApplication[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('+998');
+  const [newCourse, setNewCourse] = useState('');
+  const [newNotes, setNewNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [deletingApp, setDeletingApp] = useState<LeadApplication | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const fetchApplications = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setLoadError('Supabase ulanmagan.');
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const { data, error } = await supabase
+        .from('applications')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        throw formatSupabaseError(
+          error,
+          'Arizalar jadvalini (`applications`) o‘qishda xatolik. Migratsiya qo‘llanganini tekshiring.'
+        );
+      }
+
+      setApplications(
+        (data || []).map((row: any) => ({
+          id: row.id,
+          fullName: row.full_name,
+          phone: row.phone,
+          course: row.course || 'Ko‘rsatilmagan',
+          createdAt: (row.created_at || '').slice(0, 10),
+          status: row.status || 'Yangi',
+          notes: row.notes || undefined,
+        }))
+      );
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Arizalarni yuklab bo‘lmadi.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchApplications();
+  }, [fetchApplications]);
+
   const filteredApps = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return applications.filter((app) => {
       if (statusFilter !== 'all' && app.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (q) {
         return (
           app.fullName.toLowerCase().includes(q) ||
-          app.phone.includes(q) ||
+          app.phone.includes(searchQuery.trim()) ||
           app.course.toLowerCase().includes(q)
         );
       }
@@ -78,207 +114,301 @@ export const AdminApplicationsPage: React.FC = () => {
     });
   }, [applications, statusFilter, searchQuery]);
 
-  const handleUpdateStatus = (id: string, newStatus: LeadApplication['status']) => {
-    setApplications((prev) =>
-      prev.map((app) => (app.id === id ? { ...app, status: newStatus } : app))
-    );
+  const handleUpdateStatus = async (id: string, newStatus: LeadApplication['status']) => {
+    if (!supabase) return;
+    try {
+      const { error } = await supabase
+        .from('applications')
+        .update({ status: newStatus, updated_at: new Date().toISOString() })
+        .eq('id', id);
+
+      if (error) throw formatSupabaseError(error, 'Holatni yangilab bo‘lmadi.');
+      setApplications((prev) =>
+        prev.map((app) => (app.id === id ? { ...app, status: newStatus } : app))
+      );
+      showToast({ type: 'success', title: 'Holat yangilandi', message: newStatus });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Xatolik',
+        message: err instanceof Error ? err.message : 'Yangilab bo‘lmadi.',
+      });
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setApplications((prev) => prev.filter((app) => app.id !== id));
+  const handleCreateLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase || isSubmitting || !newName.trim() || !newPhone.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const { data, error } = await supabase
+        .from('applications')
+        .insert({
+          full_name: newName.trim(),
+          phone: newPhone.trim(),
+          course: newCourse.trim() || null,
+          notes: newNotes.trim() || null,
+          status: 'Yangi',
+          source: 'crm',
+        })
+        .select()
+        .single();
+
+      if (error) throw formatSupabaseError(error, 'Arizani saqlab bo‘lmadi.');
+      setApplications((prev) => [
+        {
+          id: data.id,
+          fullName: data.full_name,
+          phone: data.phone,
+          course: data.course || 'Ko‘rsatilmagan',
+          createdAt: (data.created_at || '').slice(0, 10),
+          status: data.status,
+          notes: data.notes || undefined,
+        },
+        ...prev,
+      ]);
+      showToast({ type: 'success', title: 'Ariza qo‘shildi' });
+      setNewName('');
+      setNewPhone('+998');
+      setNewCourse('');
+      setNewNotes('');
+      setIsAddOpen(false);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Ariza saqlanmadi',
+        message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingApp || !supabase || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('applications').delete().eq('id', deletingApp.id);
+      if (error) throw formatSupabaseError(error, 'Arizani o‘chirib bo‘lmadi.');
+      setApplications((prev) => prev.filter((a) => a.id !== deletingApp.id));
+      showToast({ type: 'success', title: 'Ariza o‘chirildi' });
+      setDeletingApp(null);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'O‘chirib bo‘lmadi',
+        message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Header */}
+    <div className="min-h-full bg-[#F8F6F2] text-[#1F2937] p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 mb-2">
-            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-            <span>CRM & Qabul Bo‘limi</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
-            Arizalar & Sinov Darslari
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Saytdan tushgan arizalar, bepul darsga yozilganlar va potensial o‘quvchilar bazasi
+          <h1 className="text-2xl font-bold text-[#1F2937]">Arizalar va qabul</h1>
+          <p className="text-sm text-[#667085] mt-1">
+            Yangi o‘quvchilarning murojaatlarini bazadan boshqarish (`applications`)
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="md"
-          className="gap-2 font-bold shadow-md shadow-amber-500/20 cursor-pointer"
-          onClick={() => setIsAddStudentModalOpen(true)}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchApplications()}
+            disabled={isLoading}
+            leftIcon={<RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
+          >
+            Yangilash
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setIsAddOpen(true)}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            Ariza qo‘shish
+          </Button>
+        </div>
+      </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-[#FDF2F2] border border-[#F5C6C2] text-xs text-[#C0392B] flex items-start gap-2.5"
         >
-          <UserPlus className="h-4 w-4" />
-          <span>To‘g‘ridan-to‘g‘ri O‘quvchi Qo‘shish</span>
-        </Button>
-      </div>
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{loadError}</span>
+        </div>
+      )}
 
-      {/* KPI Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-xs">
-          <span className="text-xs text-slate-400 font-bold uppercase block">Jami Arizalar</span>
-          <span className="text-2xl font-black text-slate-900 dark:text-white mt-1 block">
-            {applications.length} ta
-          </span>
-        </div>
-        <div className="p-5 rounded-2xl border border-amber-400/30 bg-amber-500/5 dark:bg-slate-900 shadow-xs">
-          <span className="text-xs text-amber-600 dark:text-amber-400 font-bold uppercase block">Yangi kelgan</span>
-          <span className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1 block">
-            {applications.filter((a) => a.status === 'Yangi').length} ta
-          </span>
-        </div>
-        <div className="p-5 rounded-2xl border border-[#F0D5DC] bg-[#FAF0F2] dark:border-[#5A0B1C]/40 dark:bg-slate-900 shadow-xs">
-          <span className="text-xs text-[#5A0B1C] dark:text-[#D9A62E] font-bold uppercase block">Sinov darsida</span>
-          <span className="text-2xl font-black text-[#5A0B1C] dark:text-[#D9A62E] mt-1 block">
-            {applications.filter((a) => a.status === 'Sinov darsida').length} ta
-          </span>
-        </div>
-        <div className="p-5 rounded-2xl border border-emerald-400/30 bg-emerald-500/5 dark:bg-slate-900 shadow-xs">
-          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold uppercase block">Qabul qilingan</span>
-          <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 block">
-            {applications.filter((a) => a.status === 'Qabul qilindi').length} ta
-          </span>
-        </div>
-      </div>
-
-      {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-xs">
-        <div className="relative max-w-sm w-full">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+      <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[#667085] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Ism yoki telefon bo‘yicha qidirish..."
-            className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+            placeholder="Ism, telefon yoki kurs bo‘yicha qidirish..."
+            className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E7E1D8] text-sm text-[#1F2937] focus:outline-none focus:border-[#6F1028]"
           />
         </div>
+        <select
+          aria-label="Ariza holati"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="h-10 px-3 rounded-xl border border-[#E7E1D8] bg-white text-sm text-[#1F2937]"
+        >
+          <option value="all">Barcha holatlar</option>
+          {STATUS_LIST.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
+        </select>
+      </div>
 
-        {/* Status Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs font-bold">
-          {(['all', 'Yangi', 'Bog‘lanildi', 'Sinov darsida', 'Qabul qilindi'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                statusFilter === st
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
-              }`}
+      {filteredApps.length === 0 ? (
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-10 text-center space-y-2">
+          <FileText className="w-9 h-9 text-[#6F1028] mx-auto opacity-60" />
+          <p className="text-sm font-bold text-[#1F2937]">Arizalar topilmadi</p>
+          <p className="text-xs text-[#667085]">
+            Hozircha bazada ushbu filtr bo‘yicha arizalar mavjud emas.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredApps.map((app) => (
+            <div
+              key={app.id}
+              className="bg-white border border-[#E7E1D8] rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
             >
-              {st === 'all' ? 'Barchasi' : st}
-            </button>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-[#1F2937]">{app.fullName}</h3>
+                  <Badge variant={app.status === 'Qabul qilindi' ? 'success' : 'gold'} size="sm">
+                    {app.status}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap gap-4 text-xs text-[#667085]">
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5" /> {app.phone}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5" /> {app.createdAt}
+                  </span>
+                  <span className="font-semibold text-[#6F1028]">{app.course}</span>
+                </div>
+                {app.notes && <p className="text-xs text-[#667085] pt-1">{app.notes}</p>}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Holatni o‘zgartirish"
+                  value={app.status}
+                  onChange={(e) =>
+                    void handleUpdateStatus(app.id, e.target.value as LeadApplication['status'])
+                  }
+                  className="h-9 px-2.5 rounded-xl border border-[#E7E1D8] bg-[#F8F6F2] text-xs font-semibold text-[#1F2937]"
+                >
+                  {STATUS_LIST.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsAddStudentModalOpen(true)}
+                  leftIcon={<UserPlus className="w-3.5 h-3.5" />}
+                >
+                  O‘quvchiga aylantirish
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setDeletingApp(app)}
+                  className="p-2 rounded-xl text-[#667085] hover:text-[#C0392B] hover:bg-[#FDF2F2] cursor-pointer"
+                  title="O‘chirish"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           ))}
         </div>
-      </div>
+      )}
 
-      {/* Table */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-black uppercase text-slate-500 tracking-wider">
-              <tr>
-                <th className="px-5 py-3.5">Ariza Beruvchi</th>
-                <th className="px-5 py-3.5">Telefon</th>
-                <th className="px-5 py-3.5">Qiziqqan Kursi</th>
-                <th className="px-5 py-3.5">Sana</th>
-                <th className="px-5 py-3.5">Holat</th>
-                <th className="px-5 py-3.5 text-right">Amallar</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredApps.map((app) => (
-                <tr key={app.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="px-5 py-4 font-bold text-slate-900 dark:text-white">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold flex items-center justify-center text-xs">
-                        {app.fullName.charAt(0)}
-                      </div>
-                      <div>
-                        <span>{app.fullName}</span>
-                        {app.notes && (
-                          <span className="block text-[10px] text-slate-400 font-normal mt-0.5">
-                            {app.notes}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 font-mono font-medium">
-                    <a href={`tel:${app.phone}`} className="text-[#5A0B1C] dark:text-[#D9A62E] hover:underline flex items-center gap-1">
-                      <Phone className="h-3 w-3" />
-                      <span>{app.phone}</span>
-                    </a>
-                  </td>
-                  <td className="px-5 py-4 font-medium text-slate-700 dark:text-slate-300">
-                    {app.course}
-                  </td>
-                  <td className="px-5 py-4 text-slate-400 font-mono text-[11px]">
-                    {app.createdAt}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        app.status === 'Yangi'
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                          : app.status === 'Sinov darsida'
-                          ? 'bg-[#FAF0F2] text-[#5A0B1C] dark:bg-[#5A0B1C]/20 dark:text-[#D9A62E] border border-[#F0D5DC] dark:border-[#5A0B1C]/30'
-                          : app.status === 'Qabul qilindi'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
-                    >
-                      {app.status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {app.status === 'Yangi' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(app.id, 'Bog‘lanildi')}
-                          className="px-2.5 py-1 rounded-lg bg-[#FAF0F2] text-[#5A0B1C] hover:bg-[#F5E6EA] dark:bg-[#5A0B1C]/20 dark:text-[#D9A62E] text-[11px] font-bold cursor-pointer"
-                        >
-                          Bog‘lanildi
-                        </button>
-                      )}
-                      {app.status !== 'Qabul qilindi' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(app.id, 'Qabul qilindi')}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 text-[11px] font-bold cursor-pointer"
-                        >
-                          Qabul qilish
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(app.id)}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
-                        title="O‘chirish"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+      <Modal
+        isOpen={isAddOpen}
+        onClose={() => {
+          if (!isSubmitting) setIsAddOpen(false);
+        }}
+        title="Yangi ariza qo‘shish"
+        maxWidth="md"
+      >
+        <form onSubmit={handleCreateLead} className="space-y-4">
+          <Input
+            label="F.I.O."
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            disabled={isSubmitting}
+          />
+          <Input
+            label="Telefon"
+            required
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+            disabled={isSubmitting}
+          />
+          <Input
+            label="Qiziqqan kursi"
+            value={newCourse}
+            onChange={(e) => setNewCourse(e.target.value)}
+            placeholder="IELTS / Matematika"
+            disabled={isSubmitting}
+          />
+          <Input
+            label="Izoh"
+            value={newNotes}
+            onChange={(e) => setNewNotes(e.target.value)}
+            disabled={isSubmitting}
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7E1D8]">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsAddOpen(false)}
+              disabled={isSubmitting}
+            >
+              Bekor qilish
+            </Button>
+            <Button type="submit" variant="primary" isLoading={isSubmitting} disabled={isSubmitting}>
+              Saqlash
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
-              {filteredApps.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    Hozircha hech qanday arizalar topilmadi
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ConfirmDialog
+        isOpen={Boolean(deletingApp)}
+        onClose={() => {
+          if (!isDeleting) setDeletingApp(null);
+        }}
+        onConfirm={() => void handleDeleteConfirm()}
+        variant="danger"
+        isLoading={isDeleting}
+        title="Arizani o‘chirish"
+        confirmLabel="Ha, o‘chirish"
+        cancelLabel="Bekor qilish"
+        message={
+          deletingApp ? `${deletingApp.fullName}ning arizasini o‘chirishni tasdiqlaysizmi?` : ''
+        }
+      />
     </div>
   );
 };

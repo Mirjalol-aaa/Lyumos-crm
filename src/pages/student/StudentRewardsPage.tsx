@@ -1,34 +1,91 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { INITIAL_REWARDS } from '../../data/rewardsData';
 import { RewardItem } from '../../types/admin';
-import { Card, CardHeader, CardContent } from '../../components/ui/Card';
+import { useCRM } from '../../context/CRMContext';
+import { useLMS } from '../../context/LMSContext';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import {
   Sparkles,
   Coins,
-  Gift,
   Award,
   CheckCircle2,
   FileText,
   GraduationCap,
   Zap,
+  AlertCircle,
+  Info,
 } from 'lucide-react';
 
 export const StudentRewardsPage: React.FC = () => {
-  const [coinsBalance, setCoinsBalance] = useState<number>(340);
-  const [rewards, setRewards] = useState<RewardItem[]>(INITIAL_REWARDS);
-  const [claimedReward, setClaimedReward] = useState<string | null>(null);
+  const { students, attendanceRecords } = useCRM();
+  const { activeStudentId, submissions } = useLMS();
+
+  const currentStudent = students.find((s) => s.id === activeStudentId) || students[0];
+  const claimStorageKey = `lumos_reward_claims_${currentStudent?.id || 'guest'}`;
+
+  const [claimedItems, setClaimedItems] = useState<Array<{ id: string; title: string; cost: number }>>([]);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(claimStorageKey);
+      setClaimedItems(raw ? JSON.parse(raw) : []);
+    } catch {
+      setClaimedItems([]);
+    }
+  }, [claimStorageKey]);
+
+  // Compute XP and earned coins directly from verified graded homework & attendance
+  const progressStats = useMemo(() => {
+    if (!currentStudent) {
+      return { totalXp: 0, earnedCoins: 0, spentCoins: 0, availableCoins: 0, level: 1, nextLevelXp: 200, levelProgress: 0 };
+    }
+
+    const myGradedSubs = submissions.filter(
+      (s) => s.studentId === currentStudent.id && s.status === 'graded'
+    );
+    const homeworkXp = myGradedSubs.reduce((sum, s) => sum + (s.score || 0), 0);
+    const attendanceCount = attendanceRecords.filter(
+      (r) => r.studentId === currentStudent.id && (r.status === 'Present' || r.status === 'Late')
+    ).length;
+
+    const totalXp = homeworkXp + attendanceCount * 15;
+    const earnedCoins = Math.floor(totalXp / 5);
+    const spentCoins = claimedItems.reduce((sum, c) => sum + c.cost, 0);
+    const availableCoins = Math.max(0, earnedCoins - spentCoins);
+
+    const level = Math.floor(totalXp / 200) + 1;
+    const xpInLevel = totalXp % 200;
+    const levelProgress = Math.round((xpInLevel / 200) * 100);
+
+    return {
+      totalXp,
+      earnedCoins,
+      spentCoins,
+      availableCoins,
+      level,
+      nextLevelXp: 200 - xpInLevel,
+      levelProgress,
+    };
+  }, [currentStudent, submissions, attendanceRecords, claimedItems]);
 
   const handleRedeem = (reward: RewardItem) => {
-    if (coinsBalance < reward.costCoins) {
-      alert('Tangalaringiz yetarli emas! Ko‘proq vazifalarni 90+ ball bilan topshirib tanga to‘plang.');
+    if (progressStats.availableCoins < reward.costCoins) {
+      setFeedback({
+        type: 'error',
+        text: `Tangalaringiz yetarli emas (kerak: ${reward.costCoins}, mavjud: ${progressStats.availableCoins}). Vazifa va davomat orqali ko‘proq tanga to‘plang.`,
+      });
       return;
     }
 
-    setCoinsBalance(prev => prev - reward.costCoins);
-    setClaimedReward(reward.title);
-    setTimeout(() => setClaimedReward(null), 4000);
+    const updated = [...claimedItems, { id: reward.id, title: reward.title, cost: reward.costCoins }];
+    setClaimedItems(updated);
+    localStorage.setItem(claimStorageKey, JSON.stringify(updated));
+    setFeedback({
+      type: 'success',
+      text: `"${reward.title}" so‘rovi mahalliy ro‘yxatga saqlandi. Sovg‘ani olish uchun markaz administratoriga murojaat qiling.`,
+    });
   };
 
   return (
@@ -37,67 +94,92 @@ export const StudentRewardsPage: React.FC = () => {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 text-xs font-black uppercase tracking-wider text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              Gamification & Rewards
+            <span className="rounded-lg border border-[#C89B3C]/30 bg-[#F7F0E2] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8A641C]">
+              Gamification (Beta)
             </span>
-            <span className="text-xs text-slate-400">Yig‘ilgan ballaringizni sovg‘alarga almashtiring</span>
+            <span className="text-xs text-[#667085]">
+              Baholangan vazifalar va davomat asosida hisoblangan ballar
+            </span>
           </div>
-          <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1F2937]">
             Lumos Coins Sovg‘alar Do‘koni
           </h1>
         </div>
 
-        {/* Current Coins Balance Widget */}
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-500/10 to-amber-500/20 px-4 py-2.5 shadow-sm dark:border-amber-900 dark:from-amber-950/40 dark:to-amber-900/20">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-amber-950 font-black shadow-md shadow-amber-500/30">
-            <Coins className="h-6 w-6 text-white" />
+        {/* Coins Balance Widget */}
+        <div className="flex items-center gap-3 rounded-2xl border border-[#E8D8B8] bg-[#F7F0E2] px-4 py-2.5 shadow-xs">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#C89B3C] font-bold text-white shadow-xs">
+            <Coins className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-              Sizning Tangalaringiz
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A641C]">
+              Mavjud Tangalaringiz
             </span>
-            <p className="text-xl font-black text-amber-600 dark:text-amber-400">
-              {coinsBalance} Coins
+            <p className="text-xl font-bold text-[#6F1028]">
+              {progressStats.availableCoins} Coins
             </p>
           </div>
         </div>
       </div>
 
-      {/* Alert if redeemed */}
-      {claimedReward && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>Tabriklaymiz! Siz muvaffaqiyatli <strong>"{claimedReward}"</strong> sovg‘asini xarid qildingiz. Administrator tez orada siz bilan bog‘lanadi!</span>
+      {/* Honest Beta Notice */}
+      <div className="flex items-start gap-2.5 rounded-xl border border-[#E8D8B8] bg-[#F7F0E2]/70 px-4 py-3 text-xs text-[#6F1028]">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#C89B3C]" />
+        <span>
+          Tangalar real davomat va baholangan uyga vazifalaringizdan avtomatik hisoblanadi. Sovg‘a buyurtmalari hozircha brauzerda saqlanadi va markaz administratori bilan bevosita tasdiqlanadi.
+        </span>
+      </div>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'border-[#16A36A]/30 bg-[#E8F7F0] text-[#16A36A]'
+              : 'border-[#C0392B]/25 bg-[#FDECEC] text-[#C0392B]'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Gamification Level Progression */}
-      <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      {/* Level Progression */}
+      <div className="rounded-2xl border border-[#E7E1D8] bg-white p-6 shadow-xs">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 text-white font-black shadow-lg shadow-amber-500/20">
-              <Zap className="h-7 w-7" />
+            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#6F1028] font-bold text-[#C89B3C] shadow-xs">
+              <Zap className="h-6 w-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                  Level 7
+                <Badge variant="gold" size="sm">
+                  Level {progressStats.level}
+                </Badge>
+                <span className="text-xs font-medium text-[#667085]">
+                  {currentStudent?.fullName || 'O‘quvchi'}
                 </span>
-                <span className="text-xs font-bold text-slate-500">Academic Scholar</span>
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                Keyingi darajagacha: 260 XP kerak (Level 8: Master)
+              <h3 className="mt-1 text-base font-bold text-[#1F2937]">
+                Keyingi darajagacha {progressStats.nextLevelXp} XP qoldi
               </h3>
             </div>
           </div>
 
-          <div className="w-full sm:w-64 space-y-1.5">
-            <div className="flex justify-between text-xs font-bold text-slate-600 dark:text-slate-400">
-              <span>Progress:</span>
-              <span className="text-amber-600">740 / 1000 XP</span>
+          <div className="w-full space-y-1.5 sm:w-64">
+            <div className="flex justify-between text-xs font-semibold text-[#667085]">
+              <span>Jami XP:</span>
+              <span className="font-mono text-[#6F1028]">{progressStats.totalXp} XP</span>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800">
-              <div className="h-full bg-gradient-to-r from-amber-400 to-orange-500 rounded-full" style={{ width: '74%' }} />
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F3EEE7]">
+              <div
+                className="h-full rounded-full bg-[#C89B3C] transition-all"
+                style={{ width: `${progressStats.levelProgress}%` }}
+              />
             </div>
           </div>
         </div>
@@ -105,40 +187,38 @@ export const StudentRewardsPage: React.FC = () => {
 
       {/* Rewards Catalog Grid */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
-        {rewards.map((reward) => {
-          const canAfford = coinsBalance >= reward.costCoins;
+        {INITIAL_REWARDS.map((reward) => {
+          const canAfford = progressStats.availableCoins >= reward.costCoins;
 
           return (
             <div
               key={reward.id}
-              className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-1 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+              className="flex flex-col justify-between rounded-2xl border border-[#E7E1D8] bg-white p-5 shadow-xs transition-colors hover:border-[#C89B3C]/50"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                  <span className="rounded-lg bg-[#F3EEE7] px-2.5 py-1 text-[10px] font-bold text-[#667085]">
                     {reward.category}
                   </span>
-                  <Badge variant="amber" hasDot>
+                  <Badge variant="gold" hasDot>
                     {reward.costCoins} Coins
                   </Badge>
                 </div>
 
-                <div className="mt-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
-                  {reward.icon === 'FileText' && <FileText className="h-7 w-7" />}
-                  {reward.icon === 'GraduationCap' && <GraduationCap className="h-7 w-7" />}
-                  {reward.icon === 'Sparkles' && <Sparkles className="h-7 w-7" />}
-                  {reward.icon === 'Award' && <Award className="h-7 w-7" />}
+                <div className="mt-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#F7E9ED] text-[#6F1028]">
+                  {reward.icon === 'FileText' && <FileText className="h-6 w-6" />}
+                  {reward.icon === 'GraduationCap' && <GraduationCap className="h-6 w-6" />}
+                  {reward.icon === 'Sparkles' && <Sparkles className="h-6 w-6" />}
+                  {reward.icon === 'Award' && <Award className="h-6 w-6" />}
                 </div>
 
-                <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">
-                  {reward.title}
-                </h3>
-                <p className="mt-1.5 text-xs text-slate-500 leading-relaxed dark:text-slate-400">
+                <h3 className="mt-4 text-sm font-bold text-[#1F2937]">{reward.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#667085]">
                   {reward.description}
                 </p>
               </div>
 
-              <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <div className="mt-5 border-t border-[#E7E1D8] pt-4">
                 <Button
                   size="sm"
                   variant={canAfford ? 'gold' : 'secondary'}
@@ -146,7 +226,7 @@ export const StudentRewardsPage: React.FC = () => {
                   disabled={!canAfford}
                   onClick={() => handleRedeem(reward)}
                 >
-                  {canAfford ? `${reward.costCoins} Coins bilan olish` : `Yetarli emas (${reward.costCoins})`}
+                  {canAfford ? `${reward.costCoins} Coins bilan so‘rash` : `Yetarli emas (${reward.costCoins})`}
                 </Button>
               </div>
             </div>

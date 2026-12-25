@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Teacher } from '../../types/crm';
 import { useI18n } from '../../lib/i18n';
+import { showToast } from '../common/Toast';
 import { X, GraduationCap, Save, Star, Phone, Mail, DollarSign, Calendar } from 'lucide-react';
 
 const COMMON_SUBJECTS = ['Matematika', 'Ingliz tili', 'Ona tili', 'Fizika', 'Kimyo', 'Biologiya', 'Tarix', 'IT & Dasturlash'];
@@ -9,7 +10,7 @@ interface EditTeacherModalProps {
   isOpen: boolean;
   teacher: Teacher | null;
   onClose: () => void;
-  onSave: (id: string, updated: Partial<Teacher>) => void;
+  onSave: (id: string, updated: Partial<Teacher>) => Promise<void> | void;
 }
 
 export const EditTeacherModal: React.FC<EditTeacherModalProps> = ({
@@ -62,27 +63,36 @@ export const EditTeacherModal: React.FC<EditTeacherModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !phone.trim()) return;
 
-    onSave(teacher.id, {
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      subjects: selectedSubjects,
-      baseSalary: Number(baseSalary) || 1200000,
-      bonusPerStudent: Number(bonusPerStudent) || 15000,
-      schedule: schedule.trim(),
-      status,
-      rating: Number(rating) || 5.0,
-    });
+    try {
+      await onSave(teacher.id, {
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        subjects: selectedSubjects,
+        baseSalary: Math.max(0, Number(baseSalary) || 0),
+        bonusPerStudent: Math.max(0, Number(bonusPerStudent) || 0),
+        schedule: schedule.trim(),
+        status,
+        rating: Number(rating) || 5.0,
+      });
 
-    setIsSuccess(true);
-    setTimeout(() => {
-      setIsSuccess(false);
-      onClose();
-    }, 800);
+      setIsSuccess(true);
+      showToast({ type: 'success', title: 'O‘qituvchi ma’lumotlari saqlandi' });
+      setTimeout(() => {
+        setIsSuccess(false);
+        onClose();
+      }, 600);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Saqlash amalga oshmadi',
+        message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+      });
+    }
   };
 
   return (

@@ -16,9 +16,12 @@ import {
 import { Course } from '../../types/admin';
 import { useCRM } from '../../context/CRMContext';
 import { useI18n } from '../../lib/i18n';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { cleanUzbekPhone, formatSupabaseError } from '../../lib/crmUtils';
 import { fireCelebrationConfetti } from '../../services/paymentGatewayService';
 import { sendTelegramMessage, formatLeadApplicationMessage } from '../../services/telegramService';
 import { sendEskizSms } from '../../services/eskizSmsService';
+import { showToast } from '../common/Toast';
 
 interface MultiStepRegisterModalProps {
   isOpen: boolean;
@@ -33,7 +36,7 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
   courses,
   initialCourseTitle,
 }) => {
-  const { addStudent, settings } = useCRM();
+  const { settings } = useCRM();
   const { formatMoney } = useI18n();
 
   const [currentStep, setCurrentStep] = useState(1);
@@ -42,6 +45,7 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
   const [selectedCourse, setSelectedCourse] = useState<string>(initialCourseTitle || (courses[0]?.title || 'Matematika'));
   const [selectedSchedule, setSelectedSchedule] = useState('Ertalabki (09:00 - 11:00)');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
   if (!isOpen) return null;
@@ -63,33 +67,35 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
   const isStep1Valid = name.trim().length >= 3 && phone.length >= 18;
 
   const handleSubmitFinal = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError(null);
+
     try {
-      addStudent({
-        fullName: name.trim(),
-        avatar: '',
-        birthDate: '2008-01-01',
-        gender: 'Male',
-        phone: phone.trim(),
-        email: `${name.toLowerCase().replace(/\s+/g, '.')}@lumos.uz`,
-        parentName: name.trim(),
-        parentPhone: phone.trim(),
-        groupId: 'GRP-01',
-        groupName: `${selectedCourse} (Sinov)`,
-        teacherId: 'TCH-01',
-        teacherName: 'Katta Murabbiy',
-        monthlyFee: 320000,
-        status: 'Active',
-        joinedDate: new Date().toISOString().split('T')[0],
-        notes: `Veb-sayt arizasi. Kurs: ${selectedCourse}. Vaqt: ${selectedSchedule}. Manzil: ${settings.address || 'Lumos Markaziy Kampus'}.`,
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Server ulanishi sozlanmagan. Iltimos, markaz telefoniga qo‘ng‘iroq qiling.');
+      }
+
+      const normalizedPhone = cleanUzbekPhone(phone);
+      const { error } = await supabase.from('applications').insert({
+        full_name: name.trim(),
+        phone: normalizedPhone,
+        course: `${selectedCourse} (${selectedSchedule})`,
+        status: 'Yangi',
+        source: 'website',
+        notes: `Onlayn ariza. Manzil: ${settings.address || 'Lumos Markaziy Kampus'}.`,
       });
+
+      if (error) {
+        throw formatSupabaseError(error, 'Arizani bazaga yuborishda xatolik yuz berdi.');
+      }
 
       fireCelebrationConfetti();
 
       if (settings.telegramBotToken && settings.telegramChatId) {
         const telegramMsg = formatLeadApplicationMessage({
           fullName: name.trim(),
-          phone: phone.trim(),
+          phone: normalizedPhone,
           subject: `${selectedCourse} (${selectedSchedule})`,
           source: 'LUMOS Onlayn Ro‘yxatdan O‘tish',
           centerName: settings.centerName,
@@ -101,7 +107,7 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
 
       if (settings.eskizToken || settings.eskizEmail) {
         sendEskizSms({
-          phone: phone.trim(),
+          phone: normalizedPhone,
           message: `${settings.centerName || 'LUMOS'}: Hurmatli ${name.trim()}, sizning arizangiz qabul qilindi! Tez orada mutaxassisimiz bog'lanadi. Tel: ${settings.phone || '+998 95 821 30 01'}`,
           token: settings.eskizToken,
           email: settings.eskizEmail,
@@ -112,8 +118,12 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
 
       setIsSuccess(true);
     } catch (err) {
-      console.error(err);
-      setIsSuccess(true);
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Arizani yuborishda xatolik yuz berdi.';
+      setSubmitError(msg);
+      showToast({ type: 'error', title: 'Ariza yuborilmadi', message: msg });
     } finally {
       setIsSubmitting(false);
     }
@@ -354,6 +364,15 @@ export const MultiStepRegisterModal: React.FC<MultiStepRegisterModalProps> = ({
                   <Award className="h-4 w-4 shrink-0" />
                   <span>Birinchi dars 100% BEPUL sinov darsi hisoblanadi.</span>
                 </div>
+
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-2xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200"
+                  >
+                    {submitError}
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,258 +1,335 @@
-import { Lesson, HomeworkTask, HomeworkSubmission, StudentLeaderboardItem } from '../types/lms';
+import {
+  Lesson,
+  HomeworkTask,
+  HomeworkSubmission,
+  StudentLeaderboardItem,
+} from '../types/lms';
 import { Student, AttendanceRecord } from '../types/crm';
-import { supabase } from '../lib/supabase';
-import { INITIAL_LESSONS, INITIAL_HOMEWORK_TASKS, INITIAL_SUBMISSIONS } from '../data/initialLmsData';
+import { isSupabaseConfigured, requireSupabase } from '../lib/supabase';
+import { resolveEntityUuid } from '../lib/entityResolver';
+import { formatSupabaseError } from '../lib/crmUtils';
+import { isUuid } from '../lib/ids';
 
-const LOCAL_STORAGE_LESSONS_KEY = 'lyumos_lms_lessons';
-const LOCAL_STORAGE_TASKS_KEY = 'lyumos_lms_tasks';
-const LOCAL_STORAGE_SUBMISSIONS_KEY = 'lyumos_lms_submissions';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// LOCAL CACHE HELPERS
-// ─────────────────────────────────────────────────────────────────────────────
-
-function getLocalLessons(): Lesson[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_LESSONS_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_LESSONS;
-  } catch {
-    return INITIAL_LESSONS;
-  }
+interface CodeJoinRef {
+  code?: string | null;
 }
 
-function saveLocalLessons(lessons: Lesson[]) {
-  try {
-    localStorage.setItem(LOCAL_STORAGE_LESSONS_KEY, JSON.stringify(lessons));
-  } catch (e) {
-    console.error('Failed to save lessons to localStorage', e);
+function resolveJoinedCode(
+  joined: CodeJoinRef | CodeJoinRef[] | null | undefined,
+  rawUuid: string | null | undefined
+): string {
+  if (!rawUuid) return '';
+  if (Array.isArray(joined)) {
+    return joined[0]?.code || rawUuid;
   }
-}
-
-function getLocalTasks(): HomeworkTask[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_TASKS_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_HOMEWORK_TASKS;
-  } catch {
-    return INITIAL_HOMEWORK_TASKS;
-  }
-}
-
-function saveLocalTasks(tasks: HomeworkTask[]) {
-  try {
-    localStorage.setItem(LOCAL_STORAGE_TASKS_KEY, JSON.stringify(tasks));
-  } catch (e) {
-    console.error('Failed to save tasks to localStorage', e);
-  }
-}
-
-function getLocalSubmissions(): HomeworkSubmission[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_SUBMISSIONS_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_SUBMISSIONS;
-  } catch {
-    return INITIAL_SUBMISSIONS;
-  }
-}
-
-function saveLocalSubmissions(submissions: HomeworkSubmission[]) {
-  try {
-    localStorage.setItem(LOCAL_STORAGE_SUBMISSIONS_KEY, JSON.stringify(submissions));
-  } catch (e) {
-    console.error('Failed to save submissions to localStorage', e);
-  }
+  return joined?.code || rawUuid;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LESSONS SERVICE
+// LESSONS SERVICE (Supabase-backed with code/UUID normalization)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function fetchAllLessons(): Promise<Lesson[]> {
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('lessons')
-        .select('*')
-        .order('lesson_number', { ascending: true });
+  if (!isSupabaseConfigured) return [];
+  const client = requireSupabase();
 
-      if (!error && data && data.length > 0) {
-        return data.map(item => ({
-          id: item.code || item.id,
-          code: item.code,
-          groupId: item.group_id,
-          teacherId: item.teacher_id,
-          lessonNumber: item.lesson_number,
-          title: item.title,
-          description: item.description,
-          videoUrl: item.video_url,
-          materialsUrl: item.materials_url,
-          date: item.date,
-          createdAt: item.created_at,
-        }));
-      }
-    } catch {
-      // fallback to local
-    }
+  const { data, error } = await client
+    .from('lessons')
+    .select('*, groups(code), teachers(code)')
+    .order('lesson_number', { ascending: true });
+
+  if (error) {
+    throw formatSupabaseError(error, 'Darslarni bazadan yuklashda xatolik yuz berdi.');
   }
-  return getLocalLessons();
+
+  return (data || []).map((item: any) => ({
+    id: item.code || item.id,
+    code: item.code,
+    groupId: resolveJoinedCode(item.groups, item.group_id),
+    teacherId: resolveJoinedCode(item.teachers, item.teacher_id),
+    lessonNumber: item.lesson_number ?? 1,
+    title: item.title,
+    description: item.description || undefined,
+    videoUrl: item.video_url || undefined,
+    materialsUrl: item.materials_url || undefined,
+    date: item.date || new Date().toISOString().split('T')[0],
+    createdAt: item.created_at,
+  }));
 }
 
 export async function saveLesson(lesson: Lesson): Promise<Lesson> {
-  const current = getLocalLessons();
-  const exists = current.findIndex(l => l.id === lesson.id);
-  let updated: Lesson[];
-  if (exists >= 0) {
-    updated = current.map(l => (l.id === lesson.id ? lesson : l));
-  } else {
-    updated = [lesson, ...current];
+  const client = requireSupabase();
+  const groupUuid = await resolveEntityUuid('groups', lesson.groupId);
+  const teacherUuid = lesson.teacherId
+    ? await resolveEntityUuid('teachers', lesson.teacherId).catch(() => null)
+    : null;
+
+  const payload = {
+    code: lesson.code || lesson.id,
+    group_id: groupUuid,
+    teacher_id: teacherUuid && isUuid(teacherUuid) ? teacherUuid : null,
+    lesson_number: lesson.lessonNumber || 1,
+    title: lesson.title,
+    description: lesson.description || null,
+    video_url: lesson.videoUrl || null,
+    materials_url: lesson.materialsUrl || null,
+    date: lesson.date || new Date().toISOString().split('T')[0],
+  };
+
+  const { data, error } = await client
+    .from('lessons')
+    .upsert(payload, { onConflict: 'code' })
+    .select()
+    .single();
+
+  if (error) {
+    throw formatSupabaseError(error, 'Darsni bazaga saqlashda xatolik yuz berdi.');
   }
-  saveLocalLessons(updated);
-  return lesson;
+
+  return {
+    ...lesson,
+    id: data.code || data.id,
+    code: data.code || lesson.code,
+    createdAt: data.created_at || lesson.createdAt,
+  };
 }
 
 export async function deleteLesson(lessonId: string): Promise<void> {
-  const current = getLocalLessons();
-  const updated = current.filter(l => l.id !== lessonId);
-  saveLocalLessons(updated);
+  const client = requireSupabase();
+  const query = isUuid(lessonId)
+    ? client.from('lessons').delete().eq('id', lessonId)
+    : client.from('lessons').delete().eq('code', lessonId);
+
+  const { error } = await query;
+  if (error) {
+    throw formatSupabaseError(error, 'Darsni o‘chirishda xatolik yuz berdi.');
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOMEWORK TASKS SERVICE
+// HOMEWORK TASKS SERVICE (Supabase-backed with code/UUID normalization)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function fetchAllHomeworkTasks(): Promise<HomeworkTask[]> {
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('homework_tasks')
-        .select('*')
-        .order('created_at', { ascending: false });
+  if (!isSupabaseConfigured) return [];
+  const client = requireSupabase();
 
-      if (!error && data && data.length > 0) {
-        return data.map(item => ({
-          id: item.code || item.id,
-          code: item.code,
-          lessonId: item.lesson_id,
-          groupId: item.group_id,
-          teacherId: item.teacher_id,
-          title: item.title,
-          description: item.description,
-          maxScore: item.max_score || 100,
-          deadline: item.deadline,
-          attachmentUrl: item.attachment_url,
-          createdAt: item.created_at,
-        }));
-      }
-    } catch {
-      // fallback
-    }
+  const { data, error } = await client
+    .from('homework_tasks')
+    .select('*, groups(code), teachers(code), lessons(code)')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw formatSupabaseError(error, 'Uyga vazifalarni bazadan yuklashda xatolik yuz berdi.');
   }
-  return getLocalTasks();
+
+  return (data || []).map((item: any) => ({
+    id: item.code || item.id,
+    code: item.code,
+    lessonId: item.lesson_id ? resolveJoinedCode(item.lessons, item.lesson_id) : undefined,
+    groupId: resolveJoinedCode(item.groups, item.group_id),
+    teacherId: resolveJoinedCode(item.teachers, item.teacher_id),
+    title: item.title,
+    description: item.description,
+    maxScore: item.max_score || 100,
+    deadline: item.deadline || undefined,
+    attachmentUrl: item.attachment_url || undefined,
+    createdAt: item.created_at,
+  }));
 }
 
 export async function saveHomeworkTask(task: HomeworkTask): Promise<HomeworkTask> {
-  const current = getLocalTasks();
-  const exists = current.findIndex(t => t.id === task.id);
-  let updated: HomeworkTask[];
-  if (exists >= 0) {
-    updated = current.map(t => (t.id === task.id ? task : t));
-  } else {
-    updated = [task, ...current];
+  const client = requireSupabase();
+  const groupUuid = await resolveEntityUuid('groups', task.groupId);
+  const teacherUuid = task.teacherId
+    ? await resolveEntityUuid('teachers', task.teacherId).catch(() => null)
+    : null;
+
+  let lessonUuid: string | null = null;
+  if (task.lessonId) {
+    if (isUuid(task.lessonId)) {
+      lessonUuid = task.lessonId;
+    } else {
+      const { data: lessonRow } = await client
+        .from('lessons')
+        .select('id')
+        .eq('code', task.lessonId)
+        .maybeSingle();
+      lessonUuid = lessonRow?.id ?? null;
+    }
   }
-  saveLocalTasks(updated);
-  return task;
+
+  const payload = {
+    code: task.code || task.id,
+    lesson_id: lessonUuid,
+    group_id: groupUuid,
+    teacher_id: teacherUuid && isUuid(teacherUuid) ? teacherUuid : null,
+    title: task.title,
+    description: task.description,
+    max_score: Math.max(1, task.maxScore || 100),
+    deadline: task.deadline || null,
+    attachment_url: task.attachmentUrl || null,
+  };
+
+  const { data, error } = await client
+    .from('homework_tasks')
+    .upsert(payload, { onConflict: 'code' })
+    .select()
+    .single();
+
+  if (error) {
+    throw formatSupabaseError(error, 'Uyga vazifani bazaga saqlashda xatolik yuz berdi.');
+  }
+
+  return {
+    ...task,
+    id: data.code || data.id,
+    code: data.code || task.code,
+    createdAt: data.created_at || task.createdAt,
+  };
 }
 
 export async function deleteHomeworkTask(taskId: string): Promise<void> {
-  const current = getLocalTasks();
-  const updated = current.filter(t => t.id !== taskId);
-  saveLocalTasks(updated);
+  const client = requireSupabase();
+  const query = isUuid(taskId)
+    ? client.from('homework_tasks').delete().eq('id', taskId)
+    : client.from('homework_tasks').delete().eq('code', taskId);
+
+  const { error } = await query;
+  if (error) {
+    throw formatSupabaseError(error, 'Uyga vazifani o‘chirishda xatolik yuz berdi.');
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOMEWORK SUBMISSIONS & 100-SCALE GRADING
+// HOMEWORK SUBMISSIONS & GRADING (Supabase-backed with code/UUID normalization)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function fetchAllSubmissions(): Promise<HomeworkSubmission[]> {
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('homework_submissions')
-        .select('*')
-        .order('submitted_at', { ascending: false });
+  if (!isSupabaseConfigured) return [];
+  const client = requireSupabase();
 
-      if (!error && data && data.length > 0) {
-        return data.map(item => ({
-          id: item.id,
-          taskId: item.task_id,
-          studentId: item.student_id,
-          submissionText: item.submission_text,
-          attachmentUrl: item.attachment_url,
-          score: item.score !== null ? Number(item.score) : null,
-          teacherFeedback: item.teacher_feedback,
-          status: item.status,
-          submittedAt: item.submitted_at,
-          gradedAt: item.graded_at,
-        }));
-      }
-    } catch {
-      // fallback
-    }
+  const { data, error } = await client
+    .from('homework_submissions')
+    .select('*, homework_tasks(code, title, max_score), students(code, full_name, avatar)')
+    .order('submitted_at', { ascending: false });
+
+  if (error) {
+    throw formatSupabaseError(error, 'Vazifa topshiriqlarini bazadan yuklashda xatolik yuz berdi.');
   }
-  return getLocalSubmissions();
+
+  return (data || []).map((item: any) => {
+    const taskJoin = Array.isArray(item.homework_tasks)
+      ? item.homework_tasks[0]
+      : item.homework_tasks;
+    const studentJoin = Array.isArray(item.students) ? item.students[0] : item.students;
+
+    return {
+      id: item.id,
+      taskId: taskJoin?.code || item.task_id,
+      taskTitle: taskJoin?.title || undefined,
+      maxScore: taskJoin?.max_score || undefined,
+      studentId: studentJoin?.code || item.student_id,
+      studentName: studentJoin?.full_name || undefined,
+      studentAvatar: studentJoin?.avatar || undefined,
+      submissionText: item.submission_text || undefined,
+      attachmentUrl: item.attachment_url || undefined,
+      score: item.score !== null ? Number(item.score) : null,
+      teacherFeedback: item.teacher_feedback || undefined,
+      status: item.status,
+      submittedAt: item.submitted_at,
+      gradedAt: item.graded_at || undefined,
+    };
+  });
 }
 
-export async function submitStudentHomework(submission: Omit<HomeworkSubmission, 'id' | 'status' | 'submittedAt'>): Promise<HomeworkSubmission> {
-  const current = getLocalSubmissions();
-  const newSubmission: HomeworkSubmission = {
-    ...submission,
-    id: `SUB-${Date.now()}`,
+async function resolveTaskUuid(taskIdOrCode: string): Promise<string> {
+  if (isUuid(taskIdOrCode)) return taskIdOrCode;
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('homework_tasks')
+    .select('id')
+    .eq('code', taskIdOrCode)
+    .maybeSingle();
+  if (error || !data?.id) {
+    throw new Error('Topshiriq bazada topilmadi.');
+  }
+  return data.id;
+}
+
+export async function submitStudentHomework(
+  submission: Omit<HomeworkSubmission, 'id' | 'status' | 'submittedAt'>
+): Promise<HomeworkSubmission> {
+  const client = requireSupabase();
+  const taskUuid = await resolveTaskUuid(submission.taskId);
+  const studentUuid = await resolveEntityUuid('students', submission.studentId);
+
+  const payload = {
+    task_id: taskUuid,
+    student_id: studentUuid,
+    submission_text: submission.submissionText || null,
+    attachment_url: submission.attachmentUrl || null,
     status: 'pending',
-    submittedAt: new Date().toISOString(),
+    submitted_at: new Date().toISOString(),
   };
 
-  const existingIndex = current.findIndex(
-    s => s.taskId === submission.taskId && s.studentId === submission.studentId
-  );
+  const { data, error } = await client
+    .from('homework_submissions')
+    .upsert(payload, { onConflict: 'task_id,student_id' })
+    .select()
+    .single();
 
-  let updated: HomeworkSubmission[];
-  if (existingIndex >= 0) {
-    updated = current.map((s, idx) => (idx === existingIndex ? newSubmission : s));
-  } else {
-    updated = [newSubmission, ...current];
+  if (error) {
+    throw formatSupabaseError(error, 'Vazifani yuborishda xatolik yuz berdi.');
   }
 
-  saveLocalSubmissions(updated);
-  return newSubmission;
+  return {
+    ...submission,
+    id: data.id,
+    status: data.status,
+    submittedAt: data.submitted_at,
+  };
 }
 
 export async function gradeHomeworkSubmission(
   submissionId: string,
-  score: number, // 0 to 100
+  score: number,
   teacherFeedback: string,
   teacherName = 'O‘qituvchi'
-): Promise<HomeworkSubmission | null> {
-  const current = getLocalSubmissions();
-  let updatedItem: HomeworkSubmission | null = null;
-
+): Promise<HomeworkSubmission> {
+  const client = requireSupabase();
   const validScore = Math.max(0, Math.min(100, Math.round(score)));
+  const gradedAt = new Date().toISOString();
 
-  const updated = current.map(item => {
-    if (item.id === submissionId) {
-      updatedItem = {
-        ...item,
-        score: validScore,
-        teacherFeedback,
-        status: 'graded',
-        gradedAt: new Date().toISOString(),
-        gradedByName: teacherName,
-      };
-      return updatedItem;
-    }
-    return item;
-  });
+  const { data, error } = await client
+    .from('homework_submissions')
+    .update({
+      score: validScore,
+      teacher_feedback: teacherFeedback,
+      status: 'graded',
+      graded_at: gradedAt,
+    })
+    .eq('id', submissionId)
+    .select('*, homework_tasks(code), students(code)')
+    .single();
 
-  saveLocalSubmissions(updated);
-  return updatedItem;
+  if (error) {
+    throw formatSupabaseError(error, 'Bahoni saqlashda xatolik yuz berdi.');
+  }
+
+  return {
+    id: data.id,
+    taskId: resolveJoinedCode((data as any).homework_tasks, data.task_id),
+    studentId: resolveJoinedCode((data as any).students, data.student_id),
+    submissionText: data.submission_text || undefined,
+    attachmentUrl: data.attachment_url || undefined,
+    score: data.score !== null ? Number(data.score) : validScore,
+    teacherFeedback: data.teacher_feedback || teacherFeedback,
+    status: 'graded',
+    submittedAt: data.submitted_at,
+    gradedAt: data.graded_at || gradedAt,
+    gradedByName: teacherName,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -266,23 +343,32 @@ export function calculateLeaderboard(
   groupId?: string | null
 ): StudentLeaderboardItem[] {
   const targetStudents = groupId
-    ? students.filter(s => s.groupId === groupId)
-    : students.filter(s => s.status === 'Active');
+    ? students.filter((s) => s.groupId === groupId)
+    : students.filter((s) => s.status === 'Active' || s.status === 'Trial');
 
-  const leaderboard: StudentLeaderboardItem[] = targetStudents.map(student => {
-    const studentSubs = submissions.filter(s => s.studentId === student.id);
-    const gradedSubs = studentSubs.filter(s => s.status === 'graded' && s.score !== null && s.score !== undefined);
-    
+  const leaderboard: StudentLeaderboardItem[] = targetStudents.map((student) => {
+    const studentSubs = submissions.filter((s) => s.studentId === student.id);
+    const gradedSubs = studentSubs.filter(
+      (s) => s.status === 'graded' && s.score !== null && s.score !== undefined
+    );
+
     const totalScore = gradedSubs.reduce((acc, curr) => acc + (curr.score || 0), 0);
-    const averageScore = gradedSubs.length > 0 ? Math.round(totalScore / gradedSubs.length) : 0;
+    const averageScore =
+      gradedSubs.length > 0 ? Math.round(totalScore / gradedSubs.length) : 0;
 
-    // Attendance calculation
-    const studentAttendance = attendanceRecords.filter(r => r.studentId === student.id);
-    const attended = studentAttendance.filter(r => r.status === 'Present' || r.status === 'Late').length;
-    const attendanceRate = studentAttendance.length > 0 ? Math.round((attended / studentAttendance.length) * 100) : 95;
+    const studentAttendance = attendanceRecords.filter((r) => r.studentId === student.id);
+    const attended = studentAttendance.filter(
+      (r) => r.status === 'Present' || r.status === 'Late'
+    ).length;
+    const attendanceRate =
+      studentAttendance.length > 0
+        ? Math.round((attended / studentAttendance.length) * 100)
+        : 0;
 
-    // Composite ranking formula: 75% Homework Score (0-100) + 25% Attendance (0-100)
-    const compositePoints = Math.round(averageScore * 0.75 + attendanceRate * 0.25);
+    const compositePoints =
+      gradedSubs.length > 0 || studentAttendance.length > 0
+        ? Math.round(averageScore * 0.75 + attendanceRate * 0.25)
+        : 0;
 
     return {
       studentId: student.id,
@@ -294,12 +380,11 @@ export function calculateLeaderboard(
       gradedSubmissions: gradedSubs.length,
       averageScore,
       attendanceRate,
-      totalPoints: compositePoints > 0 ? compositePoints : averageScore || 70,
+      totalPoints: compositePoints,
       rank: 0,
     };
   });
 
-  // Sort descending by totalPoints, then averageScore
   leaderboard.sort((a, b) => {
     if (b.totalPoints !== a.totalPoints) {
       return b.totalPoints - a.totalPoints;
@@ -307,7 +392,6 @@ export function calculateLeaderboard(
     return b.averageScore - a.averageScore;
   });
 
-  // Assign 1-indexed ranks
   return leaderboard.map((item, index) => ({
     ...item,
     rank: index + 1,

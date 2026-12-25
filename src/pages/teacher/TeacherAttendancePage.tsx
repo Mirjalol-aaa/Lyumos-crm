@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
+import { showToast } from '../../components/common/Toast';
 import { AttendanceStatus } from '../../types/crm';
 import {
   CalendarCheck2,
@@ -130,7 +131,8 @@ export const TeacherAttendancePage: React.FC = () => {
     const targetStudents = [...absentStudents, ...lateStudents];
 
     if (targetStudents.length === 0) {
-      alert('Bugungi darsda barcha o‘quvchilar qatnashgan (Kelmagan yoki kechikkanlar yo‘q).');
+      setSmsSentCount(0);
+      setTimeout(() => setSmsSentCount(null), 3500);
       return;
     }
 
@@ -166,7 +168,9 @@ export const TeacherAttendancePage: React.FC = () => {
     setIsSendingSms(false);
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
+    if (groupStudents.length === 0) return;
+
     const recordsToSave = groupStudents.map(student => ({
       date: selectedDate,
       groupId: selectedGroupId,
@@ -176,31 +180,14 @@ export const TeacherAttendancePage: React.FC = () => {
       status: getStudentStatus(student.id),
     }));
 
-    saveAttendance(recordsToSave);
+    try {
+      await saveAttendance(recordsToSave);
 
-    // Auto-alert absent via telegram if configured
-    if (settings.enableTelegramAttendance && settings.telegramBotToken && settings.telegramChatId) {
-      const absentStudents = groupStudents.filter((s) => getStudentStatus(s.id) === 'Absent');
-      for (const s of absentStudents) {
-        const alertText = formatAttendanceAlertMessage({
-          studentName: s.fullName,
-          groupName: currentGroup?.name || 'Guruh',
-          date: selectedDate,
-          status: 'Absent',
-          centerPhone: settings.phone,
-          centerName: settings.centerName,
-        });
-        sendTelegramMessage(settings.telegramBotToken, settings.telegramChatId, alertText).catch(() => {});
-      }
-    }
-
-    // Auto-alert absent via Eskiz SMS if configured
-    if (settings.enableSmsAttendance && (settings.eskizToken || settings.eskizEmail)) {
-      const absentStudents = groupStudents.filter((s) => getStudentStatus(s.id) === 'Absent');
-      for (const s of absentStudents) {
-        const phone = s.parentPhone || s.phone;
-        if (phone) {
-          const smsText = formatAttendanceSms({
+      // Auto-alert absent via telegram only after DB confirms save
+      if (settings.enableTelegramAttendance && settings.telegramBotToken && settings.telegramChatId) {
+        const absentStudents = groupStudents.filter((s) => getStudentStatus(s.id) === 'Absent');
+        for (const s of absentStudents) {
+          const alertText = formatAttendanceAlertMessage({
             studentName: s.fullName,
             groupName: currentGroup?.name || 'Guruh',
             date: selectedDate,
@@ -208,20 +195,50 @@ export const TeacherAttendancePage: React.FC = () => {
             centerPhone: settings.phone,
             centerName: settings.centerName,
           });
-          sendEskizSms({
-            phone,
-            message: smsText,
-            token: settings.eskizToken,
-            email: settings.eskizEmail,
-            password: settings.eskizPassword,
-            from: settings.eskizFrom,
-          }).catch(() => {});
+          sendTelegramMessage(settings.telegramBotToken, settings.telegramChatId, alertText).catch(() => {});
         }
       }
-    }
 
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+      // Auto-alert absent via Eskiz SMS only after DB confirms save
+      if (settings.enableSmsAttendance && (settings.eskizToken || settings.eskizEmail)) {
+        const absentStudents = groupStudents.filter((s) => getStudentStatus(s.id) === 'Absent');
+        for (const s of absentStudents) {
+          const phone = s.parentPhone || s.phone;
+          if (phone) {
+            const smsText = formatAttendanceSms({
+              studentName: s.fullName,
+              groupName: currentGroup?.name || 'Guruh',
+              date: selectedDate,
+              status: 'Absent',
+              centerPhone: settings.phone,
+              centerName: settings.centerName,
+            });
+            sendEskizSms({
+              phone,
+              message: smsText,
+              token: settings.eskizToken,
+              email: settings.eskizEmail,
+              password: settings.eskizPassword,
+              from: settings.eskizFrom,
+            }).catch(() => {});
+          }
+        }
+      }
+
+      setIsSaved(true);
+      showToast({
+        type: 'success',
+        title: 'Davomat saqlandi',
+        message: `${currentGroup?.name || 'Guruh'} (${selectedDate}) bo‘yicha davomat bazaga yozildi.`,
+      });
+      setTimeout(() => setIsSaved(false), 3000);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Davomat saqlanmadi',
+        message: err instanceof Error ? err.message : 'Bazaga saqlashda xatolik yuz berdi.',
+      });
+    }
   };
 
   return (
@@ -267,7 +284,9 @@ export const TeacherAttendancePage: React.FC = () => {
               {isSendingSms
                 ? 'SMS Yuborilmoqda...'
                 : smsSentCount !== null
-                ? `SMS Yuborildi! (${smsSentCount} ta)`
+                ? smsSentCount === 0
+                  ? 'Barcha qatnashgan'
+                  : `SMS Yuborildi! (${smsSentCount} ta)`
                 : 'SMSga Xabar'}
             </span>
           </button>

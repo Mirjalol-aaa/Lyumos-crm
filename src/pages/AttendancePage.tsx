@@ -5,6 +5,7 @@ import React, {
 } from 'react';
 
 import { useCRM } from '../context/CRMContext';
+import { showToast } from '../components/common/Toast';
 
 import {
   CheckCheck,
@@ -281,50 +282,27 @@ export const AttendancePage: React.FC = () => {
   // SAVE
   // ─────────────────────────────────────────────────────────────────────────
 
-  const handleSave = () => {
-    if (!activeGroup) {
+  const handleSave = async () => {
+    if (!activeGroup || groupStudents.length === 0) {
       return;
     }
 
-    if (
-      groupStudents.length === 0
-    ) {
-      return;
-    }
+    const records = groupStudents.map((student) => ({
+      date: selectedDate,
+      groupId: activeGroup.id,
+      studentId: student.id,
+      studentName: student.fullName,
+      status: attendanceState[student.id] ?? 'Present',
+    }));
 
-    const records =
-      groupStudents.map(
-        student => ({
-          date:
-            selectedDate,
+    try {
+      await saveAttendance(records);
 
-          groupId:
-            activeGroup.id,
-
-          studentId:
-            student.id,
-
-          studentName:
-            student.fullName,
-
-          status:
-            attendanceState[
-              student.id
-            ] ??
-            'Present',
-        })
-      );
-
-    saveAttendance(
-      records
-    );
-
-    // Auto-send telegram alerts for absent students if enabled
-    if (settings.enableTelegramAttendance && settings.telegramBotToken && settings.telegramChatId) {
-      const absentStudents = groupStudents.filter(
-        (s) => (attendanceState[s.id] ?? 'Present') === 'Absent'
-      );
-      if (absentStudents.length > 0) {
+      // Auto-send telegram alerts for absent students only after DB confirms save
+      if (settings.enableTelegramAttendance && settings.telegramBotToken && settings.telegramChatId) {
+        const absentStudents = groupStudents.filter(
+          (s) => (attendanceState[s.id] ?? 'Present') === 'Absent'
+        );
         for (const s of absentStudents) {
           const alertText = formatAttendanceAlertMessage({
             studentName: s.fullName,
@@ -341,14 +319,12 @@ export const AttendancePage: React.FC = () => {
           ).catch((err) => console.warn('Telegram attendance alert error:', err));
         }
       }
-    }
 
-    // Auto-send Eskiz SMS alerts for absent students if enabled
-    if (settings.enableSmsAttendance && (settings.eskizToken || settings.eskizEmail)) {
-      const absentStudents = groupStudents.filter(
-        (s) => (attendanceState[s.id] ?? 'Present') === 'Absent'
-      );
-      if (absentStudents.length > 0) {
+      // Auto-send Eskiz SMS alerts for absent students only after DB confirms save
+      if (settings.enableSmsAttendance && (settings.eskizToken || settings.eskizEmail)) {
+        const absentStudents = groupStudents.filter(
+          (s) => (attendanceState[s.id] ?? 'Present') === 'Absent'
+        );
         for (const s of absentStudents) {
           const phone = s.parentPhone || s.phone;
           if (phone) {
@@ -371,24 +347,25 @@ export const AttendancePage: React.FC = () => {
           }
         }
       }
-    }
 
-    setJustSaved(true);
+      setJustSaved(true);
+      showToast({
+        type: 'success',
+        title: 'Davomat saqlandi',
+        message: `${activeGroup.name} (${selectedDate}) uchun ${records.length} nafar o‘quvchi davomati bazaga yozildi.`,
+      });
 
-    confetti({
-      particleCount: 40,
-      spread: 60,
-      origin: {
-        y: 0.7,
-      },
-    });
-
-    window.setTimeout(
-      () => {
+      window.setTimeout(() => {
         setJustSaved(false);
-      },
-      2500
-    );
+      }, 2500);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Davomat saqlanmadi',
+        message:
+          err instanceof Error ? err.message : 'Bazaga saqlashda xatolik yuz berdi.',
+      });
+    }
   };
 
 
@@ -521,7 +498,8 @@ export const AttendancePage: React.FC = () => {
     const targetStudents = [...absentStudents, ...lateStudents];
 
     if (targetStudents.length === 0) {
-      alert('Bugungi darsda barcha o‘quvchilar qatnashgan (Kelmagan yoki kechikkanlar yo‘q).');
+      setSmsSentCount(0);
+      setTimeout(() => setSmsSentCount(null), 3500);
       return;
     }
 
@@ -775,7 +753,9 @@ export const AttendancePage: React.FC = () => {
               {isSendingSms
                 ? 'SMS Yuborilmoqda...'
                 : smsSentCount !== null
-                ? `SMS Yuborildi! (${smsSentCount} ta)`
+                ? smsSentCount === 0
+                  ? 'Barcha qatnashgan'
+                  : `SMS Yuborildi! (${smsSentCount} ta)`
                 : 'SMSga Xabar'}
             </span>
           </button>

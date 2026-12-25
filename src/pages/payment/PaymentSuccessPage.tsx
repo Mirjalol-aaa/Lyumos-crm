@@ -1,103 +1,192 @@
-import React, { useEffect } from 'react';
-import { CheckCircle2, Download, ArrowRight, ShieldCheck, Receipt } from 'lucide-react';
-import { generatePdfReceipt, fireCelebrationConfetti } from '../../services/paymentGatewayService';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Download,
+  ArrowRight,
+  ShieldCheck,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  generatePdfReceipt,
+  fireCelebrationConfetti,
+  verifyPaymentTransactionStatus,
+  VerifiedPaymentTransaction,
+} from '../../services/paymentGatewayService';
+import { formatUzs } from '../../lib/crmUtils';
 import { Button } from '../../components/ui/Button';
 
 export const PaymentSuccessPage: React.FC = () => {
-  // Parse query parameters
-  const params = new URLSearchParams(window.location.hash.split('?')[1] || window.location.search);
-  const txId = params.get('tx') || `TX-${Date.now()}`;
-  const studentName = params.get('student') || 'Hurmatli O‘quvchi';
-  const amount = Number(params.get('amount') || '350000');
-  const provider = (params.get('provider') || 'payme') as 'payme' | 'click' | 'cash';
-  const month = params.get('month') || 'Joriy Oy';
-  const nowStr = new Date().toLocaleString();
+  const params = new URLSearchParams(
+    window.location.hash.split('?')[1] || window.location.search
+  );
+  const txId = params.get('tx') || params.get('transaction_param') || '';
+  const studentNameParam = params.get('student') || 'O‘quvchi';
+
+  const [loading, setLoading] = useState(true);
+  const [tx, setTx] = useState<VerifiedPaymentTransaction | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+
+  const checkStatus = async () => {
+    setLoading(true);
+    setVerifyError(null);
+    const result = await verifyPaymentTransactionStatus(txId);
+    setTx(result.transaction);
+    if (!result.transaction) {
+      setVerifyError(result.error || 'Tranzaksiya topilmadi.');
+    } else if (result.verified) {
+      fireCelebrationConfetti();
+    }
+    setLoading(false);
+  };
 
   useEffect(() => {
-    fireCelebrationConfetti();
-    document.title = 'To‘lov Muvaffaqiyatli — LUMOS';
-  }, []);
+    document.title = 'To‘lov holatini tekshirish — LUMOS';
+    void checkStatus();
+  }, [txId]);
 
   const handleDownloadReceipt = () => {
+    if (!tx || tx.status !== 'paid') return;
     generatePdfReceipt({
-      transactionId: txId,
-      studentName,
-      studentId: 'STU-ONLINE',
-      amount,
-      currency: 'UZS',
-      provider,
-      academicMonth: month,
-      date: nowStr,
+      transactionId: tx.id,
+      studentName: studentNameParam,
+      studentId: tx.studentId || '—',
+      amount: tx.amount,
+      currency: tx.currency,
+      provider: tx.provider,
+      academicMonth: tx.academicMonth,
+      date: new Date(tx.paidAt || tx.createdAt).toLocaleString('uz-UZ'),
     });
   };
 
+  const isPaid = tx?.status === 'paid';
+  const isPending = tx?.status === 'pending';
+
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950 font-sans">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 text-center space-y-6 animate-in zoom-in-95 duration-200">
-        {/* Animated Check Emblem */}
-        <div className="relative mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
-          <div className="absolute inset-0 rounded-3xl border-2 border-emerald-500/30 animate-ping" />
-          <CheckCircle2 className="h-10 w-10 relative z-10" />
-        </div>
-
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" /> Rasmiy To‘lov Tasdiqlandi
-          </span>
-          <h1 className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
-            To‘lov Muvaffaqiyatli!
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {studentName} uchun to‘lov tizim tomonidan qabul qilindi.
-          </p>
-        </div>
-
-        {/* Transaction Summary Card */}
-        <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-100 dark:border-slate-800 text-xs space-y-2.5 text-left">
-          <div className="flex justify-between items-center">
-            <span className="text-slate-400">Tranzaksiya:</span>
-            <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{txId}</span>
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[#F8F6F2] font-sans text-[#1F2937]">
+      <div className="w-full max-w-md bg-white rounded-3xl border border-[#E7E1D8] shadow-xl p-6 sm:p-8 text-center space-y-6">
+        {loading ? (
+          <div className="py-10 space-y-3">
+            <RefreshCw className="w-8 h-8 text-[#6F1028] animate-spin mx-auto" />
+            <p className="text-sm font-medium text-[#667085]">
+              To‘lov holati serverdan tekshirilmoqda…
+            </p>
           </div>
-          <div className="flex justify-between items-center">
-            <span className="text-slate-400">To‘lov tizimi:</span>
-            <span className="font-bold text-amber-600 uppercase">{provider}</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-slate-400">To‘lov davri:</span>
-            <span className="font-bold text-slate-800 dark:text-slate-200">{month}</span>
-          </div>
-          <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between items-center font-bold text-sm">
-            <span className="text-slate-700 dark:text-slate-300">To‘langan Summa:</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-mono">
-              {amount.toLocaleString()} UZS
-            </span>
-          </div>
-        </div>
+        ) : (
+          <>
+            <div
+              className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
+                isPaid
+                  ? 'bg-[#ECFDF5] text-[#16A36A]'
+                  : isPending
+                    ? 'bg-[#F7F0E2] text-[#8A641C]'
+                    : 'bg-[#FDF2F2] text-[#C0392B]'
+              }`}
+            >
+              {isPaid ? (
+                <CheckCircle2 className="h-9 w-9" />
+              ) : isPending ? (
+                <Clock className="h-9 w-9" />
+              ) : (
+                <AlertCircle className="h-9 w-9" />
+              )}
+            </div>
 
-        {/* Action Buttons */}
-        <div className="space-y-2.5">
-          <Button
-            variant="primary"
-            size="md"
-            className="w-full justify-center gap-2"
-            onClick={handleDownloadReceipt}
-          >
-            <Download className="h-4 w-4" />
-            PDF Kvitansiyani Yuklab Olish
-          </Button>
+            <div>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                  isPaid
+                    ? 'bg-[#ECFDF5] text-[#16A36A]'
+                    : isPending
+                      ? 'bg-[#F7F0E2] text-[#8A641C]'
+                      : 'bg-[#FDF2F2] text-[#C0392B]'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {isPaid
+                  ? 'Server tomonidan tasdiqlandi'
+                  : isPending
+                    ? 'Webhook tasdig‘i kutilmoqda'
+                    : 'Tasdiqlanmadi'}
+              </span>
 
-          <Button
-            variant="secondary"
-            size="md"
-            className="w-full justify-center gap-2"
-            onClick={() => {
-              window.location.hash = '#/student';
-            }}
-          >
-            <span>Kabinetga Qaytish</span>
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </div>
+              <h1 className="mt-3 text-2xl font-bold text-[#1F2937]">
+                {isPaid
+                  ? 'To‘lov muvaffaqiyatli tasdiqlandi!'
+                  : isPending
+                    ? 'To‘lov hali tasdiqlanmagan'
+                    : 'To‘lov tasdiqlanmadi'}
+              </h1>
+              <p className="mt-1 text-xs text-[#667085]">
+                {verifyError
+                  ? verifyError
+                  : isPaid
+                    ? 'Tranzaksiyangiz to‘lov tizimi tomonidan tasdiqlangan.'
+                    : isPending
+                      ? 'To‘lov provayderidan tasdiq kelishi bilan kvitansiya ochiladi.'
+                      : tx?.comment || 'Tranzaksiya bekor qilingan yoki xatolik yuz bergan.'}
+              </p>
+            </div>
+
+            {tx && (
+              <div className="rounded-2xl bg-[#F8F6F2] p-4 border border-[#E7E1D8] text-xs space-y-2.5 text-left">
+                <div className="flex justify-between items-center">
+                  <span className="text-[#667085]">Tranzaksiya ID:</span>
+                  <span className="font-mono font-semibold text-[#1F2937]">{tx.id}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-[#667085]">Provayder:</span>
+                  <span className="font-bold uppercase text-[#6F1028]">{tx.provider}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-[#667085]">Davr:</span>
+                  <span className="font-semibold text-[#1F2937]">{tx.academicMonth}</span>
+                </div>
+                <div className="border-t border-[#E7E1D8] pt-2 flex justify-between items-center font-bold text-sm">
+                  <span className="text-[#1F2937]">Summa:</span>
+                  <span className="text-[#16A36A]">{formatUzs(tx.amount)}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {isPaid ? (
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="w-full"
+                  onClick={handleDownloadReceipt}
+                  leftIcon={<Download className="h-4 w-4" />}
+                >
+                  PDF kvitansiyani yuklab olish
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="md"
+                  className="w-full"
+                  onClick={() => void checkStatus()}
+                  leftIcon={<RefreshCw className="h-4 w-4" />}
+                >
+                  Holatni qayta tekshirish
+                </Button>
+              )}
+
+              <Button
+                variant="secondary"
+                size="md"
+                className="w-full"
+                onClick={() => {
+                  window.location.hash = '#/student-portal';
+                }}
+                rightIcon={<ArrowRight className="h-4 w-4" />}
+              >
+                Kabinetga qaytish
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

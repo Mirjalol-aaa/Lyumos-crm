@@ -18,7 +18,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 
-import confetti from 'canvas-confetti';
+import { showToast } from '../common/Toast';
 
 import {
   PaymentMethod,
@@ -98,6 +98,16 @@ export const ReceivePaymentModal:
     ] = useState(true);
 
     const [
+      isSubmitting,
+      setIsSubmitting,
+    ] = useState(false);
+
+    const [
+      submitError,
+      setSubmitError,
+    ] = useState<string | null>(null);
+
+    const [
       sendSmsReceipt,
       setSendSmsReceipt,
     ] = useState(settings.enableSmsPayments ?? false);
@@ -159,6 +169,8 @@ export const ReceivePaymentModal:
       );
 
       setNotes('');
+      setSubmitError(null);
+      setIsSubmitting(false);
     }, [
       isReceivePaymentModalOpen,
       paymentModalDefaultStudentId,
@@ -214,6 +226,8 @@ export const ReceivePaymentModal:
     // ─────────────────────────────────────────────────────────────────────────
 
     const handleClose = () => {
+      if (isSubmitting) return;
+      setSubmitError(null);
       setIsReceivePaymentModalOpen(
         false
       );
@@ -232,107 +246,103 @@ export const ReceivePaymentModal:
     // SUBMIT
     // ─────────────────────────────────────────────────────────────────────────
 
-    const handleSubmit = (
+    const handleSubmit = async (
       event:
         React.FormEvent<HTMLFormElement>
     ) => {
       event.preventDefault();
 
 
-      if (!currentStudent) {
+      if (!currentStudent || isSubmitting) {
         return;
       }
 
+      setIsSubmitting(true);
+      setSubmitError(null);
 
-      recordPayment({
-        studentId:
-          currentStudent.id,
-
-        month:
-          selectedMonth,
-
-        amount:
-          finalAmount,
-
-        discount:
-          discountPercent,
-
-        method,
-
-        notes:
-          notes.trim() ||
-          undefined,
-      });
-
-      const receiptNo = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      // Dispatch Telegram receipt if enabled
-      if (sendTelegramReceipt) {
-        const receiptHtml = formatPaymentReceiptMessage({
-          studentName: currentStudent.fullName,
-          groupName: currentStudent.groupName,
+      try {
+        await recordPayment({
+          studentId: currentStudent.id,
           month: selectedMonth,
           amount: finalAmount,
+          discount: discountPercent,
           method,
-          receiptNo,
-          centerPhone: settings.phone,
-          centerName: settings.centerName,
+          notes: notes.trim() || undefined,
         });
 
-        if (settings.telegramBotToken && settings.telegramChatId) {
-          sendTelegramMessage(
-            settings.telegramBotToken,
-            settings.telegramChatId,
-            receiptHtml
-          ).catch((err) => console.warn('Telegram receipt send error:', err));
-        } else {
-          // If bot token not yet configured, open direct share window
-          window.open(getTelegramShareUrl(receiptHtml), '_blank');
-        }
-      }
+        const receiptNo = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-      // Dispatch Eskiz SMS receipt if enabled
-      if (sendSmsReceipt) {
-        const parentPhone = currentStudent.parentPhone || currentStudent.phone;
-        if (parentPhone) {
-          const smsText = formatPaymentSms({
+        // Dispatch Telegram receipt only after DB confirms payment
+        if (sendTelegramReceipt) {
+          const receiptHtml = formatPaymentReceiptMessage({
             studentName: currentStudent.fullName,
-            amount: finalAmount,
+            groupName: currentStudent.groupName,
             month: selectedMonth,
+            amount: finalAmount,
+            method,
             receiptNo,
-            centerName: settings.centerName,
             centerPhone: settings.phone,
+            centerName: settings.centerName,
           });
 
-          sendEskizSms({
-            phone: parentPhone,
-            message: smsText,
-            token: settings.eskizToken,
-            email: settings.eskizEmail,
-            password: settings.eskizPassword,
-            from: settings.eskizFrom,
-          }).catch((err) => console.warn('Eskiz SMS receipt send error:', err));
+          if (settings.telegramBotToken && settings.telegramChatId) {
+            sendTelegramMessage(
+              settings.telegramBotToken,
+              settings.telegramChatId,
+              receiptHtml
+            ).catch((err) => console.warn('Telegram receipt send error:', err));
+          } else {
+            window.open(getTelegramShareUrl(receiptHtml), '_blank');
+          }
         }
+
+        // Dispatch Eskiz SMS receipt only after DB confirms payment
+        if (sendSmsReceipt) {
+          const parentPhone = currentStudent.parentPhone || currentStudent.phone;
+          if (parentPhone) {
+            const smsText = formatPaymentSms({
+              studentName: currentStudent.fullName,
+              amount: finalAmount,
+              month: selectedMonth,
+              receiptNo,
+              centerName: settings.centerName,
+              centerPhone: settings.phone,
+            });
+
+            sendEskizSms({
+              phone: parentPhone,
+              message: smsText,
+              token: settings.eskizToken,
+              email: settings.eskizEmail,
+              password: settings.eskizPassword,
+              from: settings.eskizFrom,
+            }).catch((err) => console.warn('Eskiz SMS receipt send error:', err));
+          }
+        }
+
+        showToast({
+          type: 'success',
+          title: 'To‘lov qabul qilindi',
+          message: `${currentStudent.fullName} — ${selectedMonth} (${Math.round(finalAmount).toLocaleString('uz-UZ')} so‘m)`,
+        });
+
+        setIsReceivePaymentModalOpen(false);
+        setPaymentModalDefaultStudentId(null);
+        setPaymentModalDefaultMonth(null);
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'To‘lovni bazaga yozishda xatolik yuz berdi.';
+        setSubmitError(msg);
+        showToast({
+          type: 'error',
+          title: 'To‘lov saqlanmadi',
+          message: msg,
+        });
+      } finally {
+        setIsSubmitting(false);
       }
-
-      confetti({
-        particleCount: 80,
-
-        spread: 80,
-
-        origin: {
-          y: 0.6,
-        },
-
-        colors: [
-          '#5A0B1C',
-          '#D9A62E',
-          '#10B981',
-        ],
-      });
-
-
-      handleClose();
     };
 
 
@@ -582,6 +592,15 @@ export const ReceivePaymentModal:
                 sm:py-6
               "
             >
+              {submitError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                >
+                  {submitError}
+                </div>
+              )}
+
               {/* STUDENT */}
 
               <div>
@@ -1347,7 +1366,7 @@ export const ReceivePaymentModal:
               <button
                 type="submit"
                 disabled={
-                  !currentStudent
+                  !currentStudent || isSubmitting
                 }
                 className="
                   flex
@@ -1357,7 +1376,7 @@ export const ReceivePaymentModal:
                   gap-2
 
                   rounded-xl
-                  bg-emerald-600
+                  bg-[#6F1028]
 
                   px-4
                   py-2.5
@@ -1367,11 +1386,11 @@ export const ReceivePaymentModal:
                   text-white
 
                   shadow-lg
-                  shadow-emerald-600/20
+                  shadow-[#6F1028]/20
 
                   transition-all
 
-                  hover:bg-emerald-700
+                  hover:bg-[#4A0B1B]
 
                   active:scale-[0.98]
 
@@ -1395,7 +1414,7 @@ export const ReceivePaymentModal:
                     sm:hidden
                   "
                 >
-                  Confirm Payment
+                  {isSubmitting ? 'Saqlanmoqda…' : 'Tasdiqlash'}
                 </span>
 
                 <span
@@ -1405,7 +1424,7 @@ export const ReceivePaymentModal:
                     sm:inline
                   "
                 >
-                  Confirm & Issue Receipt
+                  {isSubmitting ? 'Bazaga saqlanmoqda…' : 'Tasdiqlash va kvitansiya berish'}
                 </span>
               </button>
             </div>

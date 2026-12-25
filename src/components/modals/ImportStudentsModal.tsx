@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useCRM } from '../../context/CRMContext';
-import { useLMS } from '../../context/LMSContext';
 import { useI18n } from '../../lib/i18n';
+import { formatSupabaseError } from '../../lib/crmUtils';
 import {
   X,
   UploadCloud,
@@ -44,7 +44,6 @@ export const ImportStudentsModal: React.FC = () => {
     addStudentsBulk,
   } = useCRM();
 
-  const { addOrUpdateCredential } = useLMS();
   const { t } = useI18n();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -57,6 +56,7 @@ export const ImportStudentsModal: React.FC = () => {
   const [parsedRows, setParsedRows] = useState<ParsedStudentRow[]>([]);
   const [importSuccess, setImportSuccess] = useState(false);
   const [importedCount, setImportedCount] = useState(0);
+  const [importError, setImportError] = useState<string | null>(null);
 
   if (!isImportStudentsModalOpen) {
     return null;
@@ -129,6 +129,7 @@ export const ImportStudentsModal: React.FC = () => {
     setFile(uploadedFile);
     setIsReadingFile(true);
     setImportSuccess(false);
+    setImportError(null);
 
     const reader = new FileReader();
 
@@ -138,7 +139,7 @@ export const ImportStudentsModal: React.FC = () => {
         const workbook = XLSX.read(data, { type: 'array' });
 
         if (workbook.SheetNames.length === 0) {
-          alert('Excel fayl bo‘sh yoki o‘qib bo‘lmadi.');
+          setImportError('Excel fayl bo‘sh yoki o‘qib bo‘lmadi.');
           setIsReadingFile(false);
           return;
         }
@@ -148,7 +149,7 @@ export const ImportStudentsModal: React.FC = () => {
         const rawJson = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' });
 
         if (!rawJson || rawJson.length === 0) {
-          alert('Faylda o‘quvchilar ma’lumotlari topilmadi.');
+          setImportError('Faylda o‘quvchilar ma’lumotlari topilmadi.');
           setIsReadingFile(false);
           return;
         }
@@ -312,14 +313,14 @@ export const ImportStudentsModal: React.FC = () => {
         setParsedRows(parsed);
       } catch (err) {
         console.error('Failed to parse excel file', err);
-        alert('Faylni tahlil qilishda xatolik yuz berdi. Iltimos, fayl formati (.xlsx yoki .csv) to‘g‘riligini tekshiring.');
+        setImportError('Faylni tahlil qilishda xatolik yuz berdi. Iltimos, fayl formati (.xlsx yoki .csv) to‘g‘riligini tekshiring.');
       } finally {
         setIsReadingFile(false);
       }
     };
 
     reader.onerror = () => {
-      alert('Faylni o‘qishda xatolik yuz berdi.');
+      setImportError('Faylni o‘qishda xatolik yuz berdi.');
       setIsReadingFile(false);
     };
 
@@ -360,10 +361,11 @@ export const ImportStudentsModal: React.FC = () => {
   const handleExecuteImport = async () => {
     const validRows = parsedRows.filter((r) => r.isValid);
     if (validRows.length === 0) {
-      alert('Yuklash uchun kamida bitta to‘g‘ri ma’lumotga ega o‘quvchi kerak.');
+      setImportError('Yuklash uchun kamida bitta to‘g‘ri ma’lumotga ega o‘quvchi kerak.');
       return;
     }
 
+    setImportError(null);
     setIsImporting(true);
 
     try {
@@ -387,20 +389,6 @@ export const ImportStudentsModal: React.FC = () => {
 
       const created = await addStudentsBulk(studentsToCreate);
 
-      // Also register credentials so each student can login
-      created.forEach((stu) => {
-        const cleanLogin = stu.phone.replace(/[^0-9]/g, '') || stu.id.toLowerCase();
-        addOrUpdateCredential({
-          id: `USR-${stu.id}`,
-          role: 'student',
-          name: stu.fullName,
-          login: cleanLogin,
-          password: 'student123',
-          details: `${stu.groupName} o‘quvchisi`,
-          studentId: stu.id,
-        });
-      });
-
       confetti({
         particleCount: 120,
         spread: 80,
@@ -411,7 +399,9 @@ export const ImportStudentsModal: React.FC = () => {
       setImportSuccess(true);
     } catch (err) {
       console.error('Import error:', err);
-      alert('O‘quvchilarni yuklashda xatolik yuz berdi. Qayta urinib ko‘ring.');
+      setImportError(
+        formatSupabaseError(err, 'O‘quvchilarni yuklashda xatolik yuz berdi. Qayta urinib ko‘ring.').message
+      );
     } finally {
       setIsImporting(false);
     }
@@ -422,6 +412,7 @@ export const ImportStudentsModal: React.FC = () => {
     setParsedRows([]);
     setImportSuccess(false);
     setImportedCount(0);
+    setImportError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -483,23 +474,9 @@ export const ImportStudentsModal: React.FC = () => {
                 <h3 className="text-2xl font-black text-slate-900 dark:text-white">
                   Muvaffaqiyatli yuklandi!
                 </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{importedCount} nafar</span> o‘quvchi ro‘yxatga qo‘shildi. Barcha o‘quvchilarga avtomatik kirish login va parollari berildi.
+                <p className="text-sm text-[#667085] max-w-md mx-auto">
+                  <span className="font-bold text-[#16A36A]">{importedCount} nafar</span> o‘quvchi ro‘yxatga qo‘shildi. Portalga kirish huquqlari Supabase Auth orqali Administrator tomonidan biriktiriladi.
                 </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 max-w-md mx-auto text-left text-xs space-y-2">
-                <p className="font-bold text-slate-800 dark:text-slate-200">
-                  🔑 O‘quvchilar uchun kirish ma’lumotlari:
-                </p>
-                <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                  <span>Login:</span>
-                  <span className="font-mono font-bold text-[#5A0B1C] dark:text-[#D9A62E]">Telefon raqam yoki STU-ID</span>
-                </div>
-                <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                  <span>Standart parol:</span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">student123</span>
-                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
@@ -521,6 +498,13 @@ export const ImportStudentsModal: React.FC = () => {
             </div>
           ) : (
             <>
+              {importError && (
+                <div className="flex items-center gap-2 rounded-xl border border-[#C0392B]/25 bg-[#FDECEC] px-4 py-3 text-xs font-medium text-[#C0392B]">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{importError}</span>
+                </div>
+              )}
+
               {/* TOP ACTION BAR: TEMPLATE DOWNLOAD & GROUP SELECTION */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 

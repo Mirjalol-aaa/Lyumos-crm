@@ -4,6 +4,8 @@ import { Student } from '../../types/crm';
 import { DataTable, Column } from '../../components/ui/DataTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { showToast } from '../../components/common/Toast';
 import {
   Users,
   Plus,
@@ -34,6 +36,8 @@ export const AdminStudentsHubPage: React.FC = () => {
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [debtFilter, setDebtFilter] = useState<'all' | 'debtors' | 'paid'>('all');
   const [activeStudentDrawer, setActiveStudentDrawer] = useState<Student | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const currentMonth = financials.currentAcademicMonth;
 
@@ -328,12 +332,7 @@ export const AdminStudentsHubPage: React.FC = () => {
 
                 <Button
                   variant="danger"
-                  onClick={() => {
-                    if (window.confirm(`${activeStudentDrawer.fullName} o‘quvchisini o‘chirishni tasdiqlaysizmi?`)) {
-                      deleteStudent(activeStudentDrawer.id);
-                      setActiveStudentDrawer(null);
-                    }
-                  }}
+                  onClick={() => setDeletingStudent(activeStudentDrawer)}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -342,6 +341,45 @@ export const AdminStudentsHubPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(deletingStudent)}
+        onClose={() => {
+          if (!isDeleting) setDeletingStudent(null);
+        }}
+        onConfirm={async () => {
+          if (!deletingStudent || isDeleting) return;
+          setIsDeleting(true);
+          try {
+            await deleteStudent(deletingStudent.id);
+            showToast({
+              type: 'success',
+              title: 'O‘quvchi o‘chirildi',
+              message: `${deletingStudent.fullName} bazadan o‘chirildi.`,
+            });
+            setDeletingStudent(null);
+            setActiveStudentDrawer(null);
+          } catch (err) {
+            showToast({
+              type: 'error',
+              title: 'O‘chirib bo‘lmadi',
+              message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+            });
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+        variant="danger"
+        isLoading={isDeleting}
+        title="O‘quvchini o‘chirish"
+        confirmLabel="Ha, o‘chirish"
+        cancelLabel="Bekor qilish"
+        message={
+          deletingStudent
+            ? `${deletingStudent.fullName} o‘quvchisini tizimdan o‘chirishni tasdiqlaysizmi?`
+            : ''
+        }
+      />
     </div>
   );
 };

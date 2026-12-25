@@ -1,1095 +1,343 @@
-import React, {
-  useEffect,
-  useState,
-} from 'react';
-
-import { useCRM } from '../../context/CRMContext';
-
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  X,
+  AlertCircle,
+  BookOpen,
+  Calendar,
+  Mail,
+  Phone,
+  User,
   UserPlus,
-  Sparkles,
 } from 'lucide-react';
+import { showToast } from '../common/Toast';
+import { Button } from '../ui/Button';
+import { Input } from '../ui/Input';
+import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
+import { useCRM } from '../../context/CRMContext';
+import {
+  checkGroupCapacity,
+  cleanUzbekPhone,
+  formatUzs,
+  isValidUzbekPhone,
+} from '../../lib/crmUtils';
 
-import confetti from 'canvas-confetti';
+export const AddStudentModal: React.FC = () => {
+  const {
+    isAddStudentModalOpen,
+    setIsAddStudentModalOpen,
+    groups,
+    students,
+    addStudent,
+  } = useCRM();
 
+  const [fullName, setFullName] = useState('');
+  const [gender, setGender] = useState<'Male' | 'Female'>('Male');
+  const [birthDate, setBirthDate] = useState('2008-05-14');
+  const [phone, setPhone] = useState('+998');
+  const [email, setEmail] = useState('');
+  const [parentName, setParentName] = useState('');
+  const [parentPhone, setParentPhone] = useState('+998');
+  const [groupId, setGroupId] = useState(groups[0]?.id || '');
+  const [status, setStatus] = useState<'Active' | 'Trial'>('Active');
+  const [notes, setNotes] = useState('');
 
-export const AddStudentModal:
-  React.FC = () => {
-    const {
-      isAddStudentModalOpen,
-      setIsAddStudentModalOpen,
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-      groups,
-      addStudent,
+  useEffect(() => {
+    if (!isAddStudentModalOpen) return;
+    setSubmitError(null);
+    if (groups.length === 0) {
+      setGroupId('');
+      return;
+    }
+    if (!groupId || !groups.some((g) => g.id === groupId)) {
+      setGroupId(groups[0].id);
+    }
+  }, [isAddStudentModalOpen, groups, groupId]);
 
-      settings,
-    } = useCRM();
+  const selectedGroup = useMemo(
+    () => groups.find((g) => g.id === groupId) || groups[0],
+    [groups, groupId]
+  );
 
+  const capacityStatus = useMemo(
+    () => checkGroupCapacity(selectedGroup, students, 1),
+    [selectedGroup, students]
+  );
 
-    const [
-      fullName,
-      setFullName,
-    ] = useState('');
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setSubmitError(null);
+    setIsAddStudentModalOpen(false);
+  };
 
+  const resetForm = () => {
+    setFullName('');
+    setGender('Male');
+    setBirthDate('2008-05-14');
+    setPhone('+998');
+    setEmail('');
+    setParentName('');
+    setParentPhone('+998');
+    setStatus('Active');
+    setNotes('');
+    setSubmitError(null);
+  };
 
-    const [
-      gender,
-      setGender,
-    ] = useState<
-      'Male' | 'Female'
-    >('Male');
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    setSubmitError(null);
 
-
-    const [
-      birthDate,
-      setBirthDate,
-    ] = useState(
-      '2008-05-14'
-    );
-
-
-    const [
-      phone,
-      setPhone,
-    ] = useState('');
-
-
-    const [
-      email,
-      setEmail,
-    ] = useState('');
-
-
-    const [
-      parentName,
-      setParentName,
-    ] = useState('');
-
-
-    const [
-      parentPhone,
-      setParentPhone,
-    ] = useState('');
-
-
-    const [
-      groupId,
-      setGroupId,
-    ] = useState(
-      groups[0]?.id || ''
-    );
-
-
-    const [
-      notes,
-      setNotes,
-    ] = useState('');
-
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // KEEP GROUP SELECTION VALID
-    // ─────────────────────────────────────────────────────────────────────────
-
-    useEffect(() => {
-      if (groups.length === 0) {
-        setGroupId('');
-        return;
-      }
-
-      const groupStillExists =
-        groups.some(
-          group =>
-            group.id === groupId
-        );
-
-      if (
-        !groupId ||
-        !groupStillExists
-      ) {
-        setGroupId(
-          groups[0].id
-        );
-      }
-    }, [
-      groups,
-      groupId,
-    ]);
-
-
-    if (
-      !isAddStudentModalOpen
-    ) {
-      return null;
+    if (!fullName.trim()) {
+      setSubmitError('O‘quvchining F.I.O.sini kiriting.');
+      return;
     }
 
+    if (!selectedGroup) {
+      setSubmitError('Avval kamida bitta o‘quv guruhi yarating.');
+      return;
+    }
 
-    const selectedGroup =
-      groups.find(
-        group =>
-          group.id === groupId
-      ) ||
-      groups[0];
+    if (!isValidUzbekPhone(phone)) {
+      setSubmitError('O‘quvchi telefon raqamini to‘g‘ri kiriting (+998901234567).');
+      return;
+    }
 
+    if (parentPhone.trim() && parentPhone.trim() !== '+998' && !isValidUzbekPhone(parentPhone)) {
+      setSubmitError('Ota-ona telefon raqami noto‘g‘ri formatda (+998901234567).');
+      return;
+    }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // CLOSE
-    // ─────────────────────────────────────────────────────────────────────────
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setSubmitError('Email manzil formati noto‘g‘ri.');
+      return;
+    }
 
-    const handleClose = () => {
-      setIsAddStudentModalOpen(
-        false
-      );
-    };
+    if (!capacityStatus.ok) {
+      setSubmitError(capacityStatus.message || 'Tanlangan guruh sig‘imi to‘lgan.');
+      return;
+    }
 
+    setIsSubmitting(true);
+    try {
+      const normalizedPhone = cleanUzbekPhone(phone);
+      const normalizedParentPhone =
+        parentPhone.trim() && parentPhone.trim() !== '+998'
+          ? cleanUzbekPhone(parentPhone)
+          : normalizedPhone;
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // SUBMIT
-    // ─────────────────────────────────────────────────────────────────────────
-
-    const handleSubmit = (
-      event:
-        React.FormEvent<HTMLFormElement>
-    ) => {
-      event.preventDefault();
-
-
-      if (
-        !fullName.trim() ||
-        !phone.trim() ||
-        !selectedGroup
-      ) {
-        return;
-      }
-
-
-      const avatarId =
-        Math.floor(
-          Math.random() * 70
-        ) + 1;
-
-
-      const avatarGender =
-        gender === 'Male'
-          ? 'men'
-          : 'women';
-
-
-      const avatar =
-        `https://randomuser.me/api/portraits/${avatarGender}/${avatarId}.jpg`;
-
-
-      addStudent({
-        fullName:
-          fullName.trim(),
-
-        avatar,
-
-        birthDate,
-
+      await addStudent({
+        fullName: fullName.trim(),
+        avatar: '',
+        birthDate: birthDate || '2008-05-14',
         gender,
-
-        phone:
-          phone.trim(),
-
-        email:
-          email.trim() ||
-          `${fullName
-            .trim()
-            .toLowerCase()
-            .replace(
-              /\s+/g,
-              '.'
-            )}@gmail.com`,
-
-        parentName:
-          parentName.trim() ||
-          `Parent of ${fullName.trim()}`,
-
-        parentPhone:
-          parentPhone.trim() ||
-          phone.trim(),
-
-        groupId:
-          selectedGroup.id,
-
-        groupName:
-          selectedGroup.name,
-
-        teacherId:
-          selectedGroup.teacherId,
-
-        teacherName:
-          selectedGroup.teacherName,
-
-        monthlyFee:
-          selectedGroup.monthlyFee,
-
-        status:
-          'Active',
-
-        joinedDate:
-          new Date()
-            .toISOString()
-            .split('T')[0],
-
-        notes:
-          notes.trim(),
+        phone: normalizedPhone,
+        email: email.trim().toLowerCase(),
+        parentName: parentName.trim() || `${fullName.trim()}ning ota-onasi`,
+        parentPhone: normalizedParentPhone,
+        groupId: selectedGroup.id,
+        groupName: selectedGroup.name,
+        teacherId: selectedGroup.teacherId,
+        teacherName: selectedGroup.teacherName,
+        monthlyFee: selectedGroup.monthlyFee,
+        status,
+        joinedDate: new Date().toISOString().split('T')[0],
+        notes: notes.trim() || undefined,
       });
 
-
-      confetti({
-        particleCount: 50,
-        spread: 70,
-
-        origin: {
-          y: 0.6,
-        },
+      showToast({
+        type: 'success',
+        title: 'O‘quvchi qo‘shildi',
+        message: `${fullName.trim()} — ${selectedGroup.name} guruhiga yozildi.`,
       });
+      resetForm();
+      setIsAddStudentModalOpen(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'O‘quvchini bazaga saqlashda xatolik yuz berdi.';
+      setSubmitError(msg);
+      showToast({ type: 'error', title: 'Saqlash amalga oshmadi', message: msg });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-
-      setIsAddStudentModalOpen(
-        false
-      );
-
-
-      setFullName('');
-      setGender('Male');
-      setBirthDate(
-        '2008-05-14'
-      );
-      setPhone('');
-      setEmail('');
-      setParentName('');
-      setParentPhone('');
-      setNotes('');
-    };
-
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // STYLES
-    // ─────────────────────────────────────────────────────────────────────────
-
-    const inputClass = `
-      h-11
-      w-full
-      rounded-xl
-      border
-      border-slate-200
-      bg-white
-      px-3.5
-      text-sm
-      text-slate-900
-      outline-none
-      transition-all
-
-      placeholder:text-slate-400
-
-      focus:border-[#5A0B1C]/50
-      focus:ring-2
-      focus:ring-[#5A0B1C]/10
-
-      dark:border-slate-700
-      dark:bg-slate-800
-      dark:text-white
-    `;
-
-
-    const labelClass = `
-      mb-1.5
-      block
-      text-[10px]
-      font-bold
-      uppercase
-      tracking-wider
-      text-slate-500
-    `;
-
-
-    return (
-      <div
-        className="
-          fixed inset-0
-          z-[100]
-
-          flex
-          items-end
-          justify-center
-
-          bg-slate-950/50
-          backdrop-blur-sm
-
-          sm:items-center
-          sm:p-4
-        "
-        onMouseDown={
-          handleClose
-        }
-      >
-        <div
-          className="
-            flex
-            max-h-[95vh]
-            w-full
-            flex-col
-            overflow-hidden
-
-            rounded-t-3xl
-            border
-            border-slate-200
-            bg-white
-            shadow-2xl
-
-            animate-in
-            fade-in
-            slide-in-from-bottom-4
-            duration-200
-
-            dark:border-slate-800
-            dark:bg-slate-900
-
-            sm:max-h-[90vh]
-            sm:max-w-xl
-            sm:rounded-3xl
-            sm:zoom-in-95
-          "
-          onMouseDown={
-            event =>
-              event.stopPropagation()
-          }
-        >
-          {/* ─────────────────────────────────────────────────────────────
-              HEADER
-          ───────────────────────────────────────────────────────────── */}
-
+  return (
+    <Modal
+      isOpen={isAddStudentModalOpen}
+      onClose={handleClose}
+      title="Yangi o‘quvchi qo‘shish"
+      subtitle="O‘quvchi profili, ota-ona aloqasi va guruhga biriktirish"
+      icon={<UserPlus className="w-5 h-5" />}
+      maxWidth="2xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {submitError && (
           <div
-            className="
-              flex
-              shrink-0
-              items-center
-              justify-between
-              gap-3
-
-              border-b
-              border-slate-100
-              bg-slate-50/70
-
-              px-4
-              py-4
-
-              dark:border-slate-800
-              dark:bg-slate-900
-
-              sm:px-6
-              sm:py-5
-            "
+            role="alert"
+            className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#FDF2F2] border border-[#F5C6C2] text-xs text-[#C0392B]"
           >
-            <div
-              className="
-                flex
-                min-w-0
-                items-center
-                gap-3
-              "
-            >
-              <div
-                className="
-                  flex
-                  h-10
-                  w-10
-                  shrink-0
-                  items-center
-                  justify-center
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{submitError}</span>
+          </div>
+        )}
 
-                  rounded-xl
-                  bg-[#FAF0F2]
-                  text-[#5A0B1C]
+        {groups.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#F7F0E2] border border-[#E8D8B8] text-xs text-[#8A641C]">
+            O‘quvchi qo‘shishdan oldin kamida bitta faol yoki qabul ochiq guruh yaratilishi kerak.
+          </div>
+        ) : !capacityStatus.ok && selectedGroup ? (
+          <div className="p-3.5 rounded-xl bg-[#FDF2F2] border border-[#F5C6C2] text-xs text-[#C0392B]">
+            <strong>Diqqat:</strong> {capacityStatus.message} Boshqa guruh tanlang yoki guruh sig‘imini oshiring.
+          </div>
+        ) : null}
 
-                  sm:rounded-2xl
-                "
-              >
-                <UserPlus
-                  className="
-                    h-5
-                    w-5
-                  "
-                />
-              </div>
-
-
-              <div
-                className="
-                  min-w-0
-                "
-              >
-                <h2
-                  className="
-                    truncate
-                    text-base
-                    font-bold
-                    tracking-tight
-                    text-slate-900
-
-                    dark:text-white
-
-                    sm:text-lg
-                  "
-                >
-                  Add New Student
-                </h2>
-
-                <p
-                  className="
-                    mt-0.5
-                    text-[10px]
-                    leading-relaxed
-                    text-slate-500
-
-                    sm:text-xs
-                  "
-                >
-                  Register student
-                  into a group and
-                  add parent details.
-                </p>
-              </div>
-            </div>
-
-
-            <button
-              type="button"
-              onClick={
-                handleClose
-              }
-              className="
-                flex
-                h-10
-                w-10
-                shrink-0
-                cursor-pointer
-                items-center
-                justify-center
-
-                rounded-xl
-                text-slate-400
-
-                transition-colors
-
-                hover:bg-slate-100
-                hover:text-slate-700
-
-                dark:hover:bg-slate-800
-                dark:hover:text-white
-              "
-            >
-              <X
-                className="
-                  h-5
-                  w-5
-                "
-              />
-            </button>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <Input
+              label="O‘quvchi F.I.O."
+              required
+              placeholder="Masalan: Azizbek Rustamov"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              leftIcon={<User className="w-4 h-4" />}
+              disabled={isSubmitting}
+            />
           </div>
 
+          <Input
+            label="Telefon raqami"
+            required
+            placeholder="+998901234567"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            leftIcon={<Phone className="w-4 h-4" />}
+            disabled={isSubmitting}
+          />
 
-          {/* ─────────────────────────────────────────────────────────────
-              FORM
-          ───────────────────────────────────────────────────────────── */}
+          <Input
+            label="Email (ixtiyoriy)"
+            type="email"
+            placeholder="oquvchi@lumos.uz"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            leftIcon={<Mail className="w-4 h-4" />}
+            disabled={isSubmitting}
+          />
 
-          <form
-            onSubmit={
-              handleSubmit
+          <Input
+            label="Tug‘ilgan sana"
+            type="date"
+            value={birthDate}
+            onChange={(e) => setBirthDate(e.target.value)}
+            leftIcon={<Calendar className="w-4 h-4" />}
+            disabled={isSubmitting}
+          />
+
+          <Select
+            label="Jinsi"
+            value={gender}
+            onChange={(e) => setGender(e.target.value as 'Male' | 'Female')}
+            options={[
+              { value: 'Male', label: 'O‘g‘il bola' },
+              { value: 'Female', label: 'Qiz bola' },
+            ]}
+            disabled={isSubmitting}
+          />
+
+          <Input
+            label="Ota-ona F.I.O."
+            placeholder="Masalan: Jasur Rustamov"
+            value={parentName}
+            onChange={(e) => setParentName(e.target.value)}
+            disabled={isSubmitting}
+          />
+
+          <Input
+            label="Ota-ona telefoni"
+            placeholder="+998901234568"
+            value={parentPhone}
+            onChange={(e) => setParentPhone(e.target.value)}
+            leftIcon={<Phone className="w-4 h-4" />}
+            disabled={isSubmitting}
+          />
+
+          <Select
+            label="Biriktiriladigan guruh"
+            required
+            value={groupId}
+            onChange={(e) => setGroupId(e.target.value)}
+            options={
+              groups.length > 0
+                ? groups.map((g) => {
+                    const cap = checkGroupCapacity(g, students, 1);
+                    return {
+                      value: g.id,
+                      label: `${g.name} (${cap.enrolled}/${g.maxCapacity} · ${formatUzs(g.monthlyFee)})`,
+                    };
+                  })
+                : [{ value: '', label: 'Guruh topilmadi' }]
             }
-            className="
-              flex
-              min-h-0
-              flex-1
-              flex-col
-            "
-          >
-            {/* BODY */}
-
-            <div
-              className="
-                flex-1
-                overflow-y-auto
-
-                px-4
-                py-5
-
-                scrollbar-thin
-
-                sm:px-6
-                sm:py-6
-              "
-            >
-              <div
-                className="
-                  grid
-                  grid-cols-1
-                  gap-4
-
-                  sm:grid-cols-2
-                "
-              >
-                {/* FULL NAME */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Full Student Name *
-                  </label>
-
-                  <input
-                    type="text"
-                    required
-                    value={
-                      fullName
-                    }
-                    onChange={
-                      event =>
-                        setFullName(
-                          event.target.value
-                        )
-                    }
-                    placeholder="e.g. Malika Karimova"
-                    className={
-                      inputClass
-                    }
-                  />
-                </div>
-
-
-                {/* GENDER */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Gender *
-                  </label>
-
-                  <div
-                    className="
-                      grid
-                      grid-cols-2
-                      gap-2
-                    "
-                  >
-                    {(
-                      [
-                        'Male',
-                        'Female',
-                      ] as const
-                    ).map(
-                      option => (
-                        <button
-                          type="button"
-                          key={
-                            option
-                          }
-                          onClick={() =>
-                            setGender(
-                              option
-                            )
-                          }
-                          className={`
-                            h-11
-                            cursor-pointer
-                            rounded-xl
-                            border
-                            text-xs
-                            font-semibold
-                            transition-all
-
-                            active:scale-[0.98]
-
-                            ${
-                              gender ===
-                              option
-                                ? `
-                                  border-[#5A0B1C]
-                                  bg-[#5A0B1C]
-                                  text-white
-                                  shadow-sm
-                                  shadow-[#5A0B1C]/20
-                                `
-                                : `
-                                  border-slate-200
-                                  bg-white
-                                  text-slate-600
-
-                                  hover:bg-slate-50
-
-                                  dark:border-slate-700
-                                  dark:bg-slate-800
-                                  dark:text-slate-300
-                                  dark:hover:bg-slate-700
-                                `
-                            }
-                          `}
-                        >
-                          {option}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-
-
-                {/* PHONE */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Phone Number *
-                  </label>
-
-                  <input
-                    type="text"
-                    required
-                    value={
-                      phone
-                    }
-                    onChange={
-                      event =>
-                        setPhone(
-                          event.target.value
-                        )
-                    }
-                    placeholder="+998..."
-                    className={
-                      inputClass
-                    }
-                  />
-                </div>
-
-
-                {/* BIRTH DATE */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Birth Date
-                  </label>
-
-                  <input
-                    type="date"
-                    value={
-                      birthDate
-                    }
-                    onChange={
-                      event =>
-                        setBirthDate(
-                          event.target.value
-                        )
-                    }
-                    className={`
-                      ${inputClass}
-
-                      cursor-pointer
-                    `}
-                  />
-                </div>
-
-
-                {/* EMAIL */}
-
-                <div
-                  className="
-                    sm:col-span-2
-                  "
-                >
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Student Email
-                  </label>
-
-                  <input
-                    type="email"
-                    value={
-                      email
-                    }
-                    onChange={
-                      event =>
-                        setEmail(
-                          event.target.value
-                        )
-                    }
-                    placeholder="student@email.com"
-                    className={
-                      inputClass
-                    }
-                  />
-                </div>
-
-
-                {/* PARENT NAME */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Parent Name
-                  </label>
-
-                  <input
-                    type="text"
-                    value={
-                      parentName
-                    }
-                    onChange={
-                      event =>
-                        setParentName(
-                          event.target.value
-                        )
-                    }
-                    placeholder="Parent or Guardian"
-                    className={
-                      inputClass
-                    }
-                  />
-                </div>
-
-
-                {/* PARENT PHONE */}
-
-                <div>
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Parent Phone
-                  </label>
-
-                  <input
-                    type="text"
-                    value={
-                      parentPhone
-                    }
-                    onChange={
-                      event =>
-                        setParentPhone(
-                          event.target.value
-                        )
-                    }
-                    placeholder="For fee SMS notifications"
-                    className={
-                      inputClass
-                    }
-                  />
-                </div>
-
-
-                {/* GROUP */}
-
-                <div
-                  className="
-                    sm:col-span-2
-                  "
-                >
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Select Group *
-                  </label>
-
-                  <select
-                    value={
-                      groupId
-                    }
-                    onChange={
-                      event =>
-                        setGroupId(
-                          event.target.value
-                        )
-                    }
-                    disabled={
-                      groups.length === 0
-                    }
-                    className={`
-                      ${inputClass}
-
-                      cursor-pointer
-                      font-semibold
-
-                      disabled:cursor-not-allowed
-                      disabled:opacity-50
-                    `}
-                  >
-                    {groups.length ===
-                    0 ? (
-                      <option value="">
-                        No groups available
-                      </option>
-                    ) : (
-                      groups.map(
-                        group => (
-                          <option
-                            key={
-                              group.id
-                            }
-                            value={
-                              group.id
-                            }
-                          >
-                            {group.name}
-                            {' — '}
-                            {
-                              group.teacherName
-                            }
-                            {' — '}
-                            {Number(group.monthlyFee).toLocaleString()} so‘m/oy
-                          </option>
-                        )
-                      )
-                    )}
-                  </select>
-
-
-                  {selectedGroup && (
-                    <div
-                      className="
-                        mt-2
-                        grid
-                        grid-cols-2
-                        gap-2
-
-                        rounded-xl
-                        bg-[#FAF0F2]
-                        p-3
-                      "
-                    >
-                      <div>
-                        <p
-                          className="
-                            text-[9px]
-                            font-bold
-                            uppercase
-                            tracking-wider
-                            text-slate-400
-                          "
-                        >
-                          Teacher
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            truncate
-                            text-[10px]
-                            font-semibold
-                            text-slate-700
-
-                            dark:text-slate-300
-                          "
-                        >
-                          {
-                            selectedGroup.teacherName
-                          }
-                        </p>
-                      </div>
-
-
-                      <div>
-                        <p
-                          className="
-                            text-[9px]
-                            font-bold
-                            uppercase
-                            tracking-wider
-                            text-slate-400
-                          "
-                        >
-                          Monthly Fee
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            text-[10px]
-                            font-mono
-                            font-bold
-                            text-[#5A0B1C]
-                          "
-                        >
-                          {Number(selectedGroup.monthlyFee).toLocaleString()} so‘m
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-
-                {/* NOTES */}
-
-                <div
-                  className="
-                    sm:col-span-2
-                  "
-                >
-                  <label
-                    className={
-                      labelClass
-                    }
-                  >
-                    Academic Notes /
-                    Goals
-                  </label>
-
-                  <textarea
-                    rows={3}
-                    value={
-                      notes
-                    }
-                    onChange={
-                      event =>
-                        setNotes(
-                          event.target.value
-                        )
-                    }
-                    placeholder="Target score, discount agreement, learning needs..."
-                    className={`
-                      ${inputClass}
-
-                      h-auto
-                      min-h-[90px]
-                      resize-none
-                      py-3
-                    `}
-                  />
-                </div>
-              </div>
-            </div>
-
-
-            {/* ─────────────────────────────────────────────────────────────
-                FOOTER
-            ───────────────────────────────────────────────────────────── */}
-
-            <div
-              className="
-                grid
-                shrink-0
-                grid-cols-2
-                gap-2
-
-                border-t
-                border-slate-100
-                bg-white
-
-                p-4
-
-                dark:border-slate-800
-                dark:bg-slate-900
-
-                sm:flex
-                sm:items-center
-                sm:justify-end
-                sm:gap-3
-                sm:px-6
-              "
-            >
-              <button
-                type="button"
-                onClick={
-                  handleClose
-                }
-                className="
-                  cursor-pointer
-                  rounded-xl
-
-                  border
-                  border-slate-200
-
-                  bg-white
-                  px-4
-                  py-2.5
-
-                  text-xs
-                  font-semibold
-                  text-slate-600
-
-                  transition-colors
-
-                  hover:bg-slate-100
-
-                  dark:border-slate-700
-                  dark:bg-slate-800
-                  dark:text-slate-300
-                  dark:hover:bg-slate-700
-                "
-              >
-                Cancel
-              </button>
-
-
-              <button
-                type="submit"
-                disabled={
-                  groups.length === 0
-                }
-                className="
-                  flex
-                  cursor-pointer
-                  items-center
-                  justify-center
-                  gap-2
-
-                  rounded-xl
-                  bg-[#5A0B1C]
-
-                  px-5
-                  py-2.5
-
-                  text-xs
-                  font-bold
-                  text-white
-
-                  shadow-lg
-                  shadow-[#5A0B1C]/20
-
-                  transition-all
-
-                  hover:bg-[#450815]
-
-                  active:scale-[0.98]
-
-                  disabled:cursor-not-allowed
-                  disabled:opacity-50
-                "
-              >
-                <Sparkles
-                  className="
-                    h-4
-                    w-4
-                  "
-                />
-
-                Save Student
-              </button>
-            </div>
-          </form>
+            disabled={isSubmitting || groups.length === 0}
+          />
+
+          <Select
+            label="Qabul holati"
+            value={status}
+            onChange={(e) => setStatus(e.target.value as 'Active' | 'Trial')}
+            options={[
+              { value: 'Active', label: 'Faol o‘quvchi' },
+              { value: 'Trial', label: 'Sinov darsi' },
+            ]}
+            disabled={isSubmitting}
+          />
         </div>
-      </div>
-    );
-  };
+
+        {selectedGroup && (
+          <div className="p-3.5 rounded-xl bg-[#F8F6F2] border border-[#E7E1D8] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[#1F2937] font-medium">
+              <BookOpen className="w-3.5 h-3.5 text-[#6F1028]" />
+              Ustoz: <strong>{selectedGroup.teacherName}</strong>
+            </span>
+            <span className="text-[#667085]">
+              Oylik to‘lov: <strong className="text-[#6F1028]">{formatUzs(selectedGroup.monthlyFee)}</strong> · Bo‘sh o‘rin:{' '}
+              <strong>{capacityStatus.remaining}</strong>
+            </span>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-semibold text-[#1F2937] mb-1.5">
+            Qo‘shimcha izoh (ixtiyoriy)
+          </label>
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            disabled={isSubmitting}
+            placeholder="O‘quvchi haqida qo‘shimcha qaydlar..."
+            className="w-full px-3.5 py-2 rounded-xl border border-[#E7E1D8] bg-white text-sm text-[#1F2937] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#6F1028]"
+          />
+        </div>
+
+        <div className="flex justify-end gap-3 pt-4 border-t border-[#E7E1D8]">
+          <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
+            Bekor qilish
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={isSubmitting}
+            disabled={isSubmitting || groups.length === 0 || !capacityStatus.ok}
+          >
+            O‘quvchini saqlash
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};

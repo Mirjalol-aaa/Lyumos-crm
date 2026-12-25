@@ -67,74 +67,65 @@ export const AddExpenseModal: React.FC = () => {
   };
 
 
-  const handleSubmit = (
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
-
+    if (isSubmitting) return;
 
     if (!title.trim()) {
       return;
     }
 
+    const cleanTitle = title.trim();
+    const cleanAmount = Number(amount);
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      showToast({
+        type: 'error',
+        title: 'Noto‘g‘ri summa',
+        message: 'Xarajat summasi 0 dan katta bo‘lishi kerak.',
+      });
+      return;
+    }
 
-    const cleanTitle =
-      title.trim();
+    setIsSubmitting(true);
+    try {
+      await addExpense({
+        title: cleanTitle,
+        category,
+        amount: cleanAmount,
+        date: new Date().toISOString().split('T')[0],
+        paymentMethod,
+        requestedBy: requestedBy.trim() || 'Ma’muriyat',
+        notes: notes.trim(),
+      });
 
-    const cleanAmount =
-      Number(amount);
+      showToast({
+        type: 'success',
+        title: 'Xarajat qo‘shildi',
+        message: `${cleanTitle} • ${cleanAmount.toLocaleString('uz-UZ')} so‘m`,
+        duration: 3000,
+      });
 
-
-    addExpense({
-      title: cleanTitle,
-
-      category,
-
-      amount: cleanAmount,
-
-      date:
-        new Date()
-          .toISOString()
-          .split('T')[0],
-
-      paymentMethod,
-
-      requestedBy:
-        requestedBy.trim(),
-
-      notes:
-        notes.trim(),
-    });
-
-
-    showToast({
-      type: 'success',
-
-      title:
-        'Expense added successfully',
-
-      message:
-        `${cleanTitle} • ${cleanAmount.toLocaleString()} so‘m`,
-
-      duration: 3000,
-    });
-
-
-    setIsAddExpenseModalOpen(
-      false
-    );
-
-
-    setTitle('');
-    setCategory(
-      'Utilities & Software'
-    );
-    setAmount(250000);
-    setPaymentMethod('Card');
-    setRequestedBy(
-      'Administration'
-    );
-    setNotes('');
+      setIsAddExpenseModalOpen(false);
+      setTitle('');
+      setCategory('Utilities & Software');
+      setAmount(250000);
+      setPaymentMethod('Card');
+      setRequestedBy('Administration');
+      setNotes('');
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Xarajat saqlanmadi',
+        message: err instanceof Error ? err.message : 'Bazaga saqlashda xatolik yuz berdi.',
+        duration: 4000,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
 

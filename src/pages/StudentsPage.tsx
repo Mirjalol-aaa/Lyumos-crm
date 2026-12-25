@@ -4,6 +4,8 @@ import React, {
 } from 'react';
 
 import { useCRM } from '../context/CRMContext';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { showToast } from '../components/common/Toast';
 
 import {
   Search,
@@ -67,6 +69,13 @@ export const StudentsPage: React.FC = () => {
     currentPage,
     setCurrentPage,
   ] = useState(1);
+
+  const [deletingStudent, setDeletingStudent] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [isDeletingStudent, setIsDeletingStudent] = useState(false);
+  const [deleteStudentError, setDeleteStudentError] = useState<string | null>(null);
 
 
   const pageSize = 12;
@@ -347,18 +356,32 @@ export const StudentsPage: React.FC = () => {
     studentId: string,
     studentName: string
   ) => {
-    const confirmed =
-      window.confirm(
-        `Delete ${studentName}?`
-      );
+    setDeleteStudentError(null);
+    setDeletingStudent({ id: studentId, name: studentName });
+  };
 
-    if (!confirmed) {
-      return;
+  const handleConfirmDeleteStudent = async () => {
+    if (!deletingStudent || isDeletingStudent) return;
+    setIsDeletingStudent(true);
+    setDeleteStudentError(null);
+    try {
+      await deleteStudent(deletingStudent.id);
+      showToast({
+        type: 'success',
+        title: 'O‘quvchi o‘chirildi',
+        message: `${deletingStudent.name} bazadan o‘chirildi.`,
+      });
+      setDeletingStudent(null);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'O‘quvchini o‘chirishda xatolik yuz berdi.';
+      setDeleteStudentError(msg);
+      showToast({ type: 'error', title: 'O‘chirib bo‘lmadi', message: msg });
+    } finally {
+      setIsDeletingStudent(false);
     }
-
-    deleteStudent(
-      studentId
-    );
   };
 
 
@@ -2216,6 +2239,38 @@ export const StudentsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(deletingStudent)}
+        onClose={() => {
+          if (!isDeletingStudent) {
+            setDeletingStudent(null);
+            setDeleteStudentError(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmDeleteStudent()}
+        variant="danger"
+        isLoading={isDeletingStudent}
+        title="O‘quvchini o‘chirish"
+        confirmLabel="Ha, o‘chirish"
+        cancelLabel="Bekor qilish"
+        message={
+          deletingStudent ? (
+            <div className="space-y-3">
+              <p>
+                Siz rostdan ham <strong>«{deletingStudent.name}»</strong> ni tizimdan o‘chirmoqchimisiz?
+              </p>
+              {deleteStudentError && (
+                <div className="p-3 rounded-xl bg-[#FDF2F2] border border-[#F5C6C2] text-xs text-[#C0392B]">
+                  {deleteStudentError}
+                </div>
+              )}
+            </div>
+          ) : (
+            ''
+          )
+        }
+      />
     </div>
   );
 };  

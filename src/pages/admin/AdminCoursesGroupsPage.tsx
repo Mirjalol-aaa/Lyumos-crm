@@ -103,14 +103,14 @@ export const AdminCoursesGroupsPage: React.FC = () => {
               {g.fillPercentage}%
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F3EEE7]">
             <div
               className={`h-full rounded-full ${
                 g.fillPercentage >= 95
-                  ? 'bg-rose-500'
+                  ? 'bg-[#C0392B]'
                   : g.fillPercentage <= 50
-                  ? 'bg-amber-500'
-                  : 'bg-emerald-500'
+                  ? 'bg-[#C89B3C]'
+                  : 'bg-[#16A36A]'
               }`}
               style={{ width: `${g.fillPercentage}%` }}
             />
@@ -124,7 +124,7 @@ export const AdminCoursesGroupsPage: React.FC = () => {
       sortable: true,
       align: 'right',
       render: (g) => (
-        <span className="font-black text-slate-900 dark:text-white font-mono">
+        <span className="font-mono font-bold text-[#1F2937]">
           {Number(g.monthlyFee || 0).toLocaleString('uz-UZ')} so‘m
         </span>
       ),
@@ -147,15 +147,15 @@ export const AdminCoursesGroupsPage: React.FC = () => {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <span className="rounded-lg bg-purple-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-              Academic Architecture
+            <span className="rounded-lg border border-[#C89B3C]/30 bg-[#F7F0E2] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8A641C]">
+              Akademik Arxitektura
             </span>
-            <span className="text-xs text-slate-400">Jami {groups.length} ta faol guruh</span>
+            <span className="text-xs text-[#667085]">Jami {groups.length} ta guruh</span>
           </div>
-          <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1F2937]">
             Guruhlar & Kurslar Boshqaruvi
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#667085]">
             Kurslar katalogi, o‘quv rejalari va guruhlar sig‘imini nazorat qiling.
           </p>
         </div>
@@ -172,14 +172,14 @@ export const AdminCoursesGroupsPage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="flex gap-2 border-b border-[#E7E1D8] pb-3">
         <button
           type="button"
           onClick={() => setActiveView('groups')}
-          className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+          className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-bold transition-all ${
             activeView === 'groups'
-              ? 'bg-[#5A0B1C] text-white shadow-sm'
-              : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+              ? 'bg-[#6F1028] text-white shadow-xs'
+              : 'border border-[#E7E1D8] bg-white text-[#667085] hover:bg-[#FCF8F5] hover:text-[#1F2937]'
           }`}
         >
           Guruhlar Boshqaruvi ({groups.length})
@@ -188,10 +188,10 @@ export const AdminCoursesGroupsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveView('courses')}
-          className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+          className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-bold transition-all ${
             activeView === 'courses'
-              ? 'bg-[#5A0B1C] text-white shadow-sm'
-              : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+              ? 'bg-[#6F1028] text-white shadow-xs'
+              : 'border border-[#E7E1D8] bg-white text-[#667085] hover:bg-[#FCF8F5] hover:text-[#1F2937]'
           }`}
         >
           Kurslar Katalogi & Sillabus ({INITIAL_COURSES.length})
@@ -209,50 +209,66 @@ export const AdminCoursesGroupsPage: React.FC = () => {
 
       {/* View 2: Courses Catalog Grid */}
       {activeView === 'courses' && (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {INITIAL_COURSES.map((course) => (
-            <Card key={course.id} isHoverable className="flex flex-col justify-between">
-              <div>
-                <CardHeader
-                  title={course.title}
-                  subtitle={`${course.category} • ${course.level}`}
-                  action={
-                    <Badge variant="purple">
-                      ${course.pricePerMonth} / oy
-                    </Badge>
-                  }
-                />
-                <CardContent className="space-y-3">
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    {course.description}
-                  </p>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#E8D8B8] bg-[#F7F0E2] px-4 py-2.5 text-xs text-[#6F1028]">
+            <strong>Ma’lumot uchun:</strong> Kurslar katalogi o‘quv reja shabloni sifatida ko‘rsatilmoqda; har bir yo‘nalishdagi faol guruhlar soni real CRM guruhlaridan hisoblanadi.
+          </div>
 
-                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      O‘quv Dasturi (Sillabus):
-                    </p>
-                    <ul className="mt-1.5 space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      {course.syllabus.map((item, i) => (
-                        <li key={i} className="flex items-center gap-1.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#D9A62E] shrink-0" />
-                          <span className="truncate">{item}</span>
-                        </li>
-                      ))}
-                    </ul>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {INITIAL_COURSES.map((course) => {
+              const matchedActiveGroupsCount = groups.filter((g) => {
+                if (g.status !== 'Active') return false;
+                const subj = (g.subject || '').toLowerCase();
+                const cat = (course.category || '').toLowerCase();
+                const title = (course.title || '').toLowerCase();
+                return (cat && subj.includes(cat)) || (subj && title.includes(subj));
+              }).length;
+
+              return (
+                <Card key={course.id} isHoverable className="flex flex-col justify-between">
+                  <div>
+                    <CardHeader
+                      title={course.title}
+                      subtitle={`${course.category} • ${course.level}`}
+                      action={
+                        <Badge variant="gold">
+                          {Number(course.pricePerMonth || 0).toLocaleString('uz-UZ')} so‘m / oy
+                        </Badge>
+                      }
+                    />
+                    <CardContent className="space-y-3">
+                      <p className="text-xs leading-relaxed text-[#667085]">
+                        {course.description}
+                      </p>
+
+                      <div className="rounded-xl border border-[#E7E1D8] bg-[#F8F6F2] p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">
+                          O‘quv Dasturi (Sillabus):
+                        </p>
+                        <ul className="mt-1.5 space-y-1 text-xs text-[#1F2937]">
+                          {course.syllabus.map((item, i) => (
+                            <li key={i} className="flex items-center gap-1.5">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C89B3C]" />
+                              <span className="truncate">{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </CardContent>
                   </div>
-                </CardContent>
-              </div>
 
-              <div className="flex items-center justify-between border-t border-slate-100 p-4 dark:border-slate-800/80 text-xs">
-                <span className="text-slate-400">
-                  Davomiyligi: <strong>{course.durationMonths} oy</strong> ({course.lessonsCount} dars)
-                </span>
-                <span className="text-emerald-600 font-bold">
-                  {course.activeGroupsCount} ta faol guruh
-                </span>
-              </div>
-            </Card>
-          ))}
+                  <div className="flex items-center justify-between border-t border-[#E7E1D8] p-4 text-xs">
+                    <span className="text-[#667085]">
+                      Davomiyligi: <strong className="text-[#1F2937]">{course.durationMonths} oy</strong> ({course.lessonsCount} dars)
+                    </span>
+                    <span className="font-bold text-[#16A36A]">
+                      {matchedActiveGroupsCount} ta faol guruh
+                    </span>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

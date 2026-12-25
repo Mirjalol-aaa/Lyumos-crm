@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useI18n } from '../../lib/i18n';
+import { showToast } from '../common/Toast';
+import { cleanUzbekPhone, isValidUzbekPhone } from '../../lib/crmUtils';
 import { X, GraduationCap, Sparkles, Check, Phone, Mail, DollarSign, Calendar, BookOpen } from 'lucide-react';
 
 const COMMON_SUBJECTS = ['Matematika', 'Ingliz tili', 'Ona tili', 'Fizika', 'Kimyo', 'Biologiya', 'Tarix', 'IT & Dasturlash'];
@@ -35,32 +37,52 @@ export const AddTeacherModal: React.FC = () => {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) return;
+    if (!fullName.trim() || !phone.trim() || !isValidUzbekPhone(phone)) {
+      showToast({
+        type: 'warning',
+        title: 'Ma’lumotlarni tekshiring',
+        message: 'F.I.O. va to‘g‘ri O‘zbekiston telefon raqamini kiriting.',
+      });
+      return;
+    }
 
-    addTeacher({
-      fullName: fullName.trim(),
-      avatar: '',
-      phone: phone.trim(),
-      email: email.trim() || `${fullName.toLowerCase().trim().replace(/\s+/g, '.')}@lumos.uz`,
-      subjects: selectedSubjects,
-      baseSalary: Number(baseSalary) || 1200000,
-      bonusPerStudent: Number(bonusPerStudent) || 15000,
-      joinedDate: new Date().toISOString().split('T')[0],
-      schedule: schedule.trim() || 'Dush, Chor, Juma (14:00 - 16:00)',
-      status
-    });
+    try {
+      await addTeacher({
+        fullName: fullName.trim(),
+        avatar: '',
+        phone: cleanUzbekPhone(phone),
+        email: email.trim().toLowerCase(),
+        subjects: selectedSubjects,
+        baseSalary: Math.max(0, Number(baseSalary) || 0),
+        bonusPerStudent: Math.max(0, Number(bonusPerStudent) || 0),
+        joinedDate: new Date().toISOString().split('T')[0],
+        schedule: schedule.trim() || 'Dush, Chor, Juma (14:00 - 16:00)',
+        status,
+      });
 
-    setIsSuccess(true);
-    setTimeout(() => {
-      setIsSuccess(false);
-      setIsAddTeacherModalOpen(false);
-      setFullName('');
-      setPhone('+998 ');
-      setEmail('');
-      setSelectedSubjects(['Matematika']);
-    }, 900);
+      setIsSuccess(true);
+      showToast({
+        type: 'success',
+        title: 'O‘qituvchi qo‘shildi',
+        message: `${fullName.trim()} bazaga saqlandi.`,
+      });
+      setTimeout(() => {
+        setIsSuccess(false);
+        setIsAddTeacherModalOpen(false);
+        setFullName('');
+        setPhone('+998 ');
+        setEmail('');
+        setSelectedSubjects(['Matematika']);
+      }, 600);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'O‘qituvchi saqlanmadi',
+        message: err instanceof Error ? err.message : 'Bazaga saqlashda xatolik yuz berdi.',
+      });
+    }
   };
 
   return (

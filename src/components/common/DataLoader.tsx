@@ -5,7 +5,7 @@ import { LumosLoader } from './LumosLoader';
 
 export const DataLoader: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLoading, isInitialized, error, refreshData } = useCRM();
-  const [isDismissed, setIsDismissed] = useState(false);
+  const [dismissedErrorText, setDismissedErrorText] = useState<string | null>(null);
 
   if (isLoading && !isInitialized) {
     return <LumosLoader message="LUMOS O‘quv Markazi tizimi yuklanmoqda…" />;
@@ -13,41 +13,51 @@ export const DataLoader: React.FC<{ children: React.ReactNode }> = ({ children }
 
   if (error && !isInitialized) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F5F5F7] dark:bg-slate-950 gap-4 p-6 max-w-md text-center">
-        <AlertCircle className="w-12 h-12 text-amber-500" />
-        <h2 className="text-lg font-bold text-slate-900 dark:text-white">Ulanish Xabari</h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">{error}</p>
-        <button
-          onClick={() => refreshData()}
-          className="mt-2 px-5 py-2.5 rounded-2xl bg-amber-500 text-white text-sm font-bold flex items-center gap-2 shadow-md shadow-amber-500/20 hover:bg-amber-600"
-        >
-          <RefreshCw className="w-4 h-4" /> Qayta urinish
-        </button>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8F6F2] gap-4 p-6 text-center">
+        <div className="max-w-md w-full bg-white border border-[#E7E1D8] rounded-2xl p-6 shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FDF2F2] text-[#C0392B] flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-[#1F2937]">Ma’lumotlarni yuklashda xatolik</h2>
+          <p className="text-sm text-[#667085] leading-relaxed">{error}</p>
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            className="mx-auto px-5 py-2.5 rounded-xl bg-[#6F1028] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#4A0B1B] transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" /> Qayta urinish
+          </button>
+        </div>
       </div>
     );
   }
 
-  // Filter out Supabase RLS database policy warnings and background code lookups from intrusive UI banners
-  const isIgnoredBannerError = error && (
-    error.includes('row-level security') ||
-    error.includes('violates') ||
-    error.includes('policy') ||
-    error.includes('not found for code') ||
-    error.includes('PGRST')
-  );
+  const showBanner = Boolean(error) && dismissedErrorText !== error;
 
   return (
     <>
-      {error && !isDismissed && !isIgnoredBannerError && (
-        <div className="fixed top-4 right-4 z-[100] max-w-sm p-3 rounded-2xl bg-amber-50 dark:bg-slate-900 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 shadow-xl flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-          <div className="flex-1">
-            <p className="font-bold">Sinxronizatsiya eslatmasi</p>
-            <p className="text-[11px] opacity-90">{error}</p>
+      {showBanner && error && (
+        <div
+          role="alert"
+          className="fixed top-4 right-4 z-[100] max-w-sm p-3.5 rounded-2xl bg-white border border-[#F5C6C2] text-xs text-[#1F2937] shadow-lg flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#C0392B]" />
+          <div className="flex-1 space-y-1">
+            <p className="font-bold text-[#C0392B]">Baza bilan ishlashda xatolik</p>
+            <p className="text-[11px] text-[#667085] leading-relaxed">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refreshData()}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6F1028] hover:underline cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" /> Qayta yuklash
+            </button>
           </div>
           <button
-            onClick={() => setIsDismissed(true)}
-            className="p-1 hover:bg-amber-200/50 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-600"
+            type="button"
+            aria-label="Xabarni yopish"
+            onClick={() => setDismissedErrorText(error)}
+            className="p-1 hover:bg-[#F3EEE7] rounded-lg text-[#98A2B3] hover:text-[#1F2937] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

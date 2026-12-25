@@ -15,24 +15,47 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    );
+    const merchantId = Deno.env.get('PAYME_MERCHANT_ID');
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    const { studentId, amount, academicMonth, returnUrl } = await req.json();
-
-    if (!amount || amount <= 0) {
-      throw new Error('Valid payment amount is required');
+    if (!merchantId || !supabaseUrl || !serviceRoleKey) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Payme server konfiguratsiyasi (PAYME_MERCHANT_ID) sozlanmagan.',
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
+      );
     }
 
-    // 1. Insert pending transaction
+    const supabaseClient = createClient(supabaseUrl, serviceRoleKey);
+    const { studentId, amount, academicMonth, returnUrl } = await req.json();
+
+    if (!studentId || !amount || Number(amount) <= 0) {
+      throw new Error('O‘quvchi identifikatori va musbat to‘lov summasi majburiy.');
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(studentId));
+    let resolvedStudentUuid = studentId;
+    if (!isUuid) {
+      const { data: studentRow } = await supabaseClient
+        .from('students')
+        .select('id')
+        .eq('code', String(studentId))
+        .maybeSingle();
+      if (!studentRow?.id) {
+        throw new Error(`O‘quvchi bazada topilmadi: ${studentId}`);
+      }
+      resolvedStudentUuid = studentRow.id;
+    }
+
     const { data: tx, error: txError } = await supabaseClient
       .from('payment_transactions')
       .insert({
-        student_id: studentId || null,
+        student_id: resolvedStudentUuid,
         provider: 'payme',
-        amount: amount,
+        amount: Math.round(Number(amount)),
         currency: 'UZS',
         academic_month: academicMonth || 'Current',
         status: 'pending',
@@ -42,12 +65,9 @@ serve(async (req) => {
 
     if (txError) throw txError;
 
-    // 2. Build Payme checkout URL
-    const merchantId = Deno.env.get('PAYME_MERCHANT_ID') || 'TEST_PAYME_MERCHANT_ID';
-    const amountInTiyin = Math.round(amount * 100); // Payme expects tiyin (1 UZS = 100 tiyin)
-    
-    // Base64 encode Payme parameters
-    const paramsStr = `m=${merchantId};ac.transaction_id=${tx.id};ac.student_id=${studentId || 'DIRECT'};a=${amountInTiyin};c=${encodeURIComponent(returnUrl || '')}`;
+    const amountInTiyin = Math.round(Number(amount) * 100);
+    const returnWithTx = returnUrl ? `${returnUrl}?tx=${tx.id}` : '';
+    const paramsStr = `m=${merchantId};ac.transaction_id=${tx.id};ac.student_id=${resolvedStudentUuid};a=${amountInTiyin};c=${encodeURIComponent(returnWithTx)}`;
     const base64Params = btoa(paramsStr);
     const checkoutUrl = `https://checkout.paycom.uz/${base64Params}`;
 
@@ -64,7 +84,7 @@ serve(async (req) => {
     );
   } catch (err: any) {
     return new Response(
-      JSON.stringify({ success: false, error: err.message }),
+      JSON.stringify({ success: false, error: err?.message || 'Transaction error' }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 400,

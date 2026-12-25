@@ -34,6 +34,7 @@ const StudentHomeworkPage = lazy(() => import('./pages/student/StudentHomeworkPa
 const StudentLeaderboardPage = lazy(() => import('./pages/student/StudentLeaderboardPage').then(m => ({ default: m.StudentLeaderboardPage })));
 const StudentRewardsPage = lazy(() => import('./pages/student/StudentRewardsPage').then(m => ({ default: m.StudentRewardsPage })));
 const StudentPaymentsPage = lazy(() => import('./pages/student/StudentPaymentsPage').then(m => ({ default: m.StudentPaymentsPage })));
+const ParentDashboardPage = lazy(() => import('./pages/parent/ParentDashboardPage').then(m => ({ default: m.ParentDashboardPage })));
 
 // ─── Super Admin Pages (Lazy Loaded) ────────────────────────────────────────
 const AdminOverviewPage = lazy(() => import('./pages/admin/AdminOverviewPage').then(m => ({ default: m.AdminOverviewPage })));
@@ -206,7 +207,7 @@ function TeacherPortalContent() {
 
   return (
     <div
-      className="min-h-screen flex font-sans antialiased selection:bg-[#5A0B1C] selection:text-white bg-[#F8F9FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+      className="min-h-screen flex font-sans antialiased selection:bg-[#6F1028] selection:text-white bg-[#F8F6F2] text-[#1F2937]"
     >
       <TeacherSidebar
         activePage={teacherPage}
@@ -217,24 +218,24 @@ function TeacherPortalContent() {
 
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         {/* Mobile / Tablet Header for Teacher */}
-        <header className="lg:hidden flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-xl dark:border-slate-800/80 dark:bg-slate-900/95 z-30">
+        <header className="lg:hidden flex h-16 shrink-0 items-center justify-between border-b border-[#E7E1D8] bg-white px-4 z-30">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#1F2937] hover:bg-[#F3EEE7] cursor-pointer"
               title="Menyu"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-slate-900 dark:text-white font-serif">LUMOS</span>
-                <span className="rounded-md bg-[#FAF0F2] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#5A0B1C] dark:bg-[#5A0B1C]/20 dark:text-[#D9A62E]">
+                <span className="text-sm font-black text-[#1F2937] font-serif">LUMOS</span>
+                <span className="rounded-md bg-[#F7E9ED] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#6F1028]">
                   Ustoz
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 font-medium capitalize truncate max-w-[130px] sm:max-w-none">
+              <p className="text-[10px] text-[#667085] font-medium capitalize truncate max-w-[130px] sm:max-w-none">
                 {teacherPage === 'dashboard' ? 'Bosh sahifa' : teacherPage === 'lessons' ? 'Darslar & Videolar' : teacherPage === 'homework' ? 'Uyga vazifalar' : teacherPage === 'attendance' ? 'Davomat olish' : 'O‘quvchilarim'}
               </p>
             </div>
@@ -243,20 +244,12 @@ function TeacherPortalContent() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
-              title="Mavzuni o‘zgartirish"
-            >
-              {settings.theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 window.location.hash = '#/landing';
               }}
-              className="flex h-9 items-center gap-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex h-9 items-center gap-1 px-2.5 rounded-xl border border-[#E7E1D8] text-[11px] font-bold text-[#1F2937] hover:bg-[#F8F6F2] cursor-pointer"
             >
-              <Globe className="h-3.5 w-3.5 text-amber-500" />
+              <Globe className="h-3.5 w-3.5 text-[#6F1028]" />
               <span className="hidden xs:inline">Sayt</span>
             </button>
           </div>
@@ -289,7 +282,7 @@ function StudentPortalContent() {
   });
 
   useEffect(() => {
-    document.title = "Offline Student Panel";
+    document.title = "LUMOS LMS — Talaba portali";
   }, []);
 
   const renderStudentPage = () => {
@@ -313,7 +306,7 @@ function StudentPortalContent() {
 
   return (
     <div
-      className="min-h-screen flex font-sans antialiased selection:bg-emerald-600 selection:text-white bg-[#F8FAF9] dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+      className="min-h-screen flex font-sans antialiased selection:bg-[#6F1028] selection:text-white bg-[#F8F6F2] text-[#1F2937]"
     >
       <StudentSidebar
         activePage={studentPage}
@@ -324,24 +317,24 @@ function StudentPortalContent() {
 
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         {/* Mobile / Tablet Header for Student */}
-        <header className="lg:hidden flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-xl dark:border-slate-800/80 dark:bg-slate-900/95 z-30">
+        <header className="lg:hidden flex h-16 shrink-0 items-center justify-between border-b border-[#E7E1D8] bg-white px-4 z-30">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#1F2937] hover:bg-[#F3EEE7] cursor-pointer"
               title="Menyu"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-slate-900 dark:text-white font-serif">LUMOS</span>
-                <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-black uppercase text-emerald-600 dark:text-emerald-400">
+                <span className="text-sm font-black text-[#1F2937] font-serif">LUMOS</span>
+                <span className="rounded-md bg-[#F7E9ED] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#6F1028]">
                   Talaba
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 font-medium capitalize truncate max-w-[130px] sm:max-w-none">
+              <p className="text-[10px] text-[#667085] font-medium capitalize truncate max-w-[130px] sm:max-w-none">
                 {studentPage === 'dashboard' ? 'Bosh sahifa' : studentPage === 'lessons' ? 'Darslar & Videolar' : studentPage === 'homework' ? 'Uyga vazifalar' : studentPage === 'leaderboard' ? 'Reyting' : studentPage === 'rewards' ? 'Sovg‘alar' : 'To‘lovlarim'}
               </p>
             </div>
@@ -350,20 +343,12 @@ function StudentPortalContent() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
-              title="Mavzuni o‘zgartirish"
-            >
-              {settings.theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 window.location.hash = '#/landing';
               }}
-              className="flex h-9 items-center gap-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex h-9 items-center gap-1 px-2.5 rounded-xl border border-[#E7E1D8] text-[11px] font-bold text-[#1F2937] hover:bg-[#F8F6F2] cursor-pointer"
             >
-              <Globe className="h-3.5 w-3.5 text-amber-500" />
+              <Globe className="h-3.5 w-3.5 text-[#6F1028]" />
               <span className="hidden xs:inline">Sayt</span>
             </button>
           </div>
@@ -380,11 +365,61 @@ function StudentPortalContent() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 4. PARENT PORTAL CONTENT
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ParentPortalContent() {
+  const { logout } = useLMS();
+
+  useEffect(() => {
+    document.title = "LUMOS — Ota-ona portali";
+  }, []);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8F6F2] text-[#1F2937] font-sans antialiased">
+      <header className="h-16 shrink-0 border-b border-[#E7E1D8] bg-white px-4 sm:px-6 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="text-lg font-black text-[#6F1028] font-serif">LUMOS</span>
+          <span className="rounded-md bg-[#F7F0E2] border border-[#E8D8B8] px-2 py-0.5 text-[10px] font-bold uppercase text-[#8A641C]">
+            Ota-ona portali
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.hash = '#/';
+            }}
+            className="px-3 py-1.5 rounded-xl border border-[#E7E1D8] text-xs font-semibold text-[#1F2937] hover:bg-[#F8F6F2] cursor-pointer"
+          >
+            Asosiy sayt
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="px-3 py-1.5 rounded-xl bg-[#6F1028] text-xs font-semibold text-white hover:bg-[#4A0B1B] cursor-pointer"
+          >
+            Chiqish
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto">
+        <Suspense fallback={<PageLoadingFallback />}>
+          <ParentDashboardPage />
+        </Suspense>
+      </main>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // APP CONTENT ROUTER: AUTHENTIC SPLIT LOGIN WITH STRICT PORTAL ROUTING
 // ─────────────────────────────────────────────────────────────────────────────
 
 function AppContentRouter() {
-  const { currentUser, currentRole } = useLMS();
+  const { currentUser, currentRole, isAuthLoading } = useLMS();
   const [currentHash, setCurrentHash] = useState(() => {
     return typeof window !== 'undefined' ? window.location.hash.toLowerCase() : '';
   });
@@ -414,18 +449,33 @@ function AppContentRouter() {
     );
   }
 
-  // 2. Explicit Dedicated Login Pages (ONLY when requested via #/login, #/auth, #/student)
-  const isStudentLoginRequested =
+  const isPortalRoute =
+    currentHash.startsWith('#/dashboard') ||
+    currentHash.startsWith('#/portal') ||
+    currentHash.startsWith('#/crm') ||
+    currentHash.startsWith('#/erp') ||
+    currentHash.startsWith('#/teacher') ||
     currentHash === '#/student' ||
+    currentHash.startsWith('#/student-portal') ||
+    currentHash.startsWith('#/parent') ||
+    currentHash === '#/admin';
+
+  if (isAuthLoading && isPortalRoute) {
+    return <PageLoadingFallback />;
+  }
+
+  // 2. Explicit Dedicated Login Pages (or unauthenticated portal redirect)
+  const isStudentLoginRequested =
     currentHash === '#/student-login' ||
-    currentHash.startsWith('#/student-login');
+    currentHash.startsWith('#/student-login') ||
+    ((currentHash === '#/student' || currentHash.startsWith('#/student-portal') || currentHash.startsWith('#/parent')) && !currentUser);
 
   const isAdminTeacherLoginRequested =
     currentHash === '#/login' ||
     currentHash === '#/auth' ||
     currentHash === '#/signin' ||
     currentHash === '#/admin-login' ||
-    (currentHash === '#/admin' && !currentUser);
+    ((currentHash === '#/admin' || currentHash.startsWith('#/dashboard') || currentHash.startsWith('#/portal') || currentHash.startsWith('#/crm') || currentHash.startsWith('#/erp') || currentHash.startsWith('#/teacher')) && !currentUser);
 
   if (!currentUser) {
     if (isStudentLoginRequested) {
@@ -449,7 +499,7 @@ function AppContentRouter() {
         <Suspense fallback={<PageLoadingFallback />}>
           <AdminTeacherLogin
             onSwitchToStudent={() => {
-              window.location.hash = '#/student';
+              window.location.hash = '#/student-login';
             }}
             onBackToHome={() => {
               window.location.hash = '#/';
@@ -461,16 +511,7 @@ function AppContentRouter() {
     }
   }
 
-  // 3. Authenticated Internal Portal (ONLY when logged in AND hash starts with portal route)
-  const isPortalRoute =
-    currentHash.startsWith('#/dashboard') ||
-    currentHash.startsWith('#/portal') ||
-    currentHash.startsWith('#/crm') ||
-    currentHash.startsWith('#/erp') ||
-    currentHash.startsWith('#/teacher') ||
-    currentHash.startsWith('#/student-portal') ||
-    (currentHash === '#/admin' && !!currentUser);
-
+  // 3. Authenticated Internal Portal
   if (currentUser && isPortalRoute) {
     return (
       <div className="flex flex-col min-h-screen">
@@ -478,6 +519,7 @@ function AppContentRouter() {
           {currentRole === 'admin' && <AdminPortalContent />}
           {currentRole === 'teacher' && <TeacherPortalContent />}
           {currentRole === 'student' && <StudentPortalContent />}
+          {currentRole === 'parent' && <ParentPortalContent />}
         </div>
 
         <Toast />

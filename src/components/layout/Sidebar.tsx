@@ -1,15 +1,19 @@
 import React from 'react';
 import { useCRM } from '../../context/CRMContext';
+import { useLMS } from '../../context/LMSContext';
 import type { PageType } from '../../types/crm';
 import lumosLogoMark from '../../assets/branding/lumos-logo-mark.png';
 import {
   Home,
   Building2,
+  ClipboardCheck,
   Users,
+  UserPlus,
   GraduationCap,
   Layers,
   CalendarCheck,
   CreditCard,
+  Receipt,
   BarChart3,
   Settings,
   Menu,
@@ -33,8 +37,8 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
   setCollapsed,
 }) => {
   const { activePage, setActivePage } = useCRM();
+  const { currentUser } = useLMS();
 
-  // EXACT 10 ITEMS PER SPECIFICATION
   const menuItems: MenuItem[] = [
     {
       id: 'dashboard',
@@ -62,14 +66,24 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
       icon: Users,
     },
     {
+      id: 'applications',
+      label: 'Arizalar',
+      icon: UserPlus,
+    },
+    {
       id: 'groups',
       label: 'Guruhlar',
       icon: Layers,
     },
     {
       id: 'schedule',
-      label: 'Darslar',
+      label: 'Dars jadvali',
       icon: CalendarCheck,
+    },
+    {
+      id: 'attendance',
+      label: 'Davomat',
+      icon: ClipboardCheck,
     },
     {
       id: 'payments',
@@ -77,8 +91,13 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
       icon: CreditCard,
     },
     {
+      id: 'expenses',
+      label: 'Xarajatlar',
+      icon: Receipt,
+    },
+    {
       id: 'reports',
-      label: 'Hisobot',
+      label: 'Hisobotlar',
       icon: BarChart3,
     },
     {
@@ -241,8 +260,8 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
                   onClick={() => handleNavigation(item.id)}
                   className={`relative flex cursor-pointer items-center rounded-xl text-xs font-medium transition-all duration-200 ${
                     collapsed
-                      ? 'h-11 w-11 mx-auto justify-center'
-                      : 'w-full gap-3.5 px-3.5 py-3'
+                      ? 'h-10 w-10 mx-auto justify-center'
+                      : 'w-full gap-3 px-3.5 py-2.5'
                   } ${
                     isActive
                       ? 'bg-[#6F1028] font-bold text-white shadow-md border border-[#C89B3C]/30'
@@ -287,12 +306,21 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#6F1028] text-xs font-bold text-white border border-[#C89B3C]/40 shadow-xs group-hover:border-[#C89B3C] transition-colors">
-                SA
+                {(currentUser?.name || 'Admin')
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join('')
+                  .toUpperCase() || 'A'}
               </div>
               {!collapsed && (
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-[#F7F0E2] truncate">Super Admin</p>
-                  <p className="text-[10px] text-[#F7F0E2]/70 truncate">super@lumos.uz</p>
+                  <p className="text-xs font-bold text-[#F7F0E2] truncate">
+                    {currentUser?.name || 'Administrator'}
+                  </p>
+                  <p className="text-[10px] text-[#F7F0E2]/70 truncate">
+                    {currentUser?.email || 'Tizimga kirilmagan'}
+                  </p>
                 </div>
               )}
             </div>

@@ -385,76 +385,49 @@ export const SettingsPage:
     // SAVE SETTINGS
     // ─────────────────────────────────────────────────────────────────────────
 
-    const handleSubmit = (
+    const handleSubmit = async (
       event:
         React.FormEvent<HTMLFormElement>
     ) => {
       event.preventDefault();
 
+      try {
+        await updateSettings({
+          centerName,
+          tagline,
+          phone,
+          email,
+          address,
+          currency: 'UZS',
+          currencySymbol: 'so‘m',
+          academicYear,
+          enableSmsNotifications: enableSms,
+          autoRemindUnpaid: autoRemind,
+          telegramBotToken,
+          telegramChatId,
+          enableTelegramAttendance,
+          enableTelegramPayments,
+          eskizEmail,
+          eskizPassword,
+          eskizToken,
+          eskizFrom,
+          enableSmsAttendance,
+          enableSmsPayments,
+        });
 
-      updateSettings({
-        centerName,
-
-        tagline,
-
-        phone,
-
-        email,
-
-        address,
-
-        currency,
-
-        currencySymbol:
-          currency === 'USD'
-            ? '$'
-            : currency === 'UZS'
-            ? 'so‘m'
-            : '€',
-
-        academicYear,
-
-        enableSmsNotifications:
-          enableSms,
-
-        autoRemindUnpaid:
-          autoRemind,
-
-        telegramBotToken,
-
-        telegramChatId,
-
-        enableTelegramAttendance,
-
-        enableTelegramPayments,
-
-        eskizEmail,
-
-        eskizPassword,
-
-        eskizToken,
-
-        eskizFrom,
-
-        enableSmsAttendance,
-
-        enableSmsPayments,
-      });
-
-
-      setSavedSuccess(
-        true
-      );
-
-
-      window.setTimeout(
-        () => {
-          setSavedSuccess(
-            false
-          );
-        },
-        3000
-      );
+        setSavedSuccess(true);
+        window.setTimeout(() => {
+          setSavedSuccess(false);
+        }, 3000);
+      } catch (err) {
+        setEskizTestResult({
+          success: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Sozlamalarni bazaga saqlashda xatolik yuz berdi.',
+        });
+      }
     };
 
 
@@ -1149,15 +1122,8 @@ export const SettingsPage:
                     />
 
                     <select
-                      value={
-                        currency
-                      }
-                      onChange={
-                        event =>
-                          setCurrency(
-                            event.target.value
-                          )
-                      }
+                      value="UZS"
+                      onChange={() => setCurrency('UZS')}
                       className={`
                         ${inputClass}
 
@@ -1166,16 +1132,8 @@ export const SettingsPage:
                         font-bold
                       `}
                     >
-                      <option value="USD">
-                        USD ($)
-                      </option>
-
                       <option value="UZS">
-                        UZS (So'm)
-                      </option>
-
-                      <option value="EUR">
-                        EUR (€)
+                        UZS (so‘m)
                       </option>
                     </select>
                   </div>
@@ -1685,6 +1643,10 @@ export const SettingsPage:
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-[#E8D8B8] bg-[#F7F0E2] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#6F1028]">
+                  <strong>Xavfsizlik eslatmasi:</strong> Bu yerda kiritilgan Telegram Bot Token brauzer va markaz sozlamalarida saqlanadi. Ko‘p foydalanuvchili ishlab chiqarish muhiti uchun tokenni Supabase Edge Function Secrets (<code>TELEGRAM_BOT_TOKEN</code>) ga ko‘chirish tavsiya etiladi.
+                </div>
+
                 {/* Toggles */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3 hover:bg-slate-100/60 transition-all">
@@ -1903,6 +1865,10 @@ export const SettingsPage:
                       />
                     </div>
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-[#E8D8B8] bg-[#F7F0E2] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#6F1028]">
+                  <strong>Xavfsizlik eslatmasi:</strong> Eskiz login, parol yoki API tokeni mijoz ilovada saqlanishi faqat yagona admin uchun mos. Production muhitida SMS yuborishni Supabase Edge Function va server-side secret kalitlar orqali boshqaring.
                 </div>
 
                 {/* SMS Toggles */}

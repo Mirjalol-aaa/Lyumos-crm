@@ -1,1595 +1,657 @@
-import React, { useState, useMemo } from 'react';
-import { useCRM } from '../../context/CRMContext';
+import React, { useMemo, useState } from 'react';
 import {
-  Building2,
-  ShieldCheck,
-  GraduationCap,
-  Users,
-  ChevronRight,
-  ChevronDown,
-  Calendar,
-  Layers,
+  AlertTriangle,
+  Banknote,
   BookOpen,
+  Building2,
+  Calendar,
+  CalendarCheck,
+  ChevronRight,
   CreditCard,
-  Eye,
-  Edit2,
-  Trash2,
-  Check,
-  TrendingUp,
-  MapPin,
-  Clock,
+  GraduationCap,
+  Layers,
+  RefreshCw,
+  Send,
+  ShieldCheck,
   Sparkles,
+  TrendingUp,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import {
-  AreaChart,
   Area,
+  AreaChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
 } from 'recharts';
-import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
-import { Select } from '../../components/ui/Select';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { ActionDropdown } from '../../components/ui/ActionDropdown';
-import { Branch } from '../../types/admin';
-
-// ─── Lumos Design Tokens ─────────────────────────────────────────────────────
-const C = {
-  pageBg:        '#F8F6F2',
-  cardBg:        '#FFFFFF',
-  tableHeader:   '#F3EEE7',
-  border:        '#E7E1D8',
-  rowHover:      '#FCF8F5',
-  primary:       '#6F1028',
-  primaryDark:   '#4A0B1B',
-  burgundyLight: '#F7E9ED',
-  gold:          '#C89B3C',
-  goldBg:        '#F7F0E2',
-  goldText:      '#8A641C',
-  textPrimary:   '#1F2937',
-  textSecondary: '#667085',
-  textMuted:     '#98A2B3',
-  success:       '#16A36A',
-  successBg:     '#E8F7F0',
-  danger:        '#C0392B',
-  dangerBg:      '#FDECEC',
-};
+import { useCRM } from '../../context/CRMContext';
+import { detectScheduleConflicts, formatUzs } from '../../lib/crmUtils';
+import {
+  askLumosAiAssistant,
+  buildDeterministicOperationalSummary,
+} from '../../services/aiService';
 
 interface AdminOverviewPageProps {
   onNavigateTab: (tabId: string) => void;
 }
 
-export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({
-  onNavigateTab,
-}) => {
+const CHART_COLORS = ['#6F1028', '#C89B3C', '#4A0B1B', '#DFBC76', '#8A641C', '#9E2A45'];
+
+export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ onNavigateTab }) => {
   const {
     branches,
     admins,
     teachers,
     groups,
     students,
-    addBranch,
-    updateBranch,
-    deleteBranch,
-    addAdmin,
-    addTeacher,
-    addStudent,
+    notifications,
+    financials,
+    isLoading,
+    error,
+    refreshData,
+    setIsAddTeacherModalOpen,
+    setIsAddStudentModalOpen,
+    setIsAddGroupModalOpen,
+    setIsReceivePaymentModalOpen,
+    setSelectedStudentId,
   } = useCRM();
 
-  // Modals state
-  const [isAddBranchOpen, setIsAddBranchOpen] = useState(false);
-  const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
-  const [isAddTeacherOpen, setIsAddTeacherOpen] = useState(false);
-  const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
+  const [growthRange, setGrowthRange] = useState<'3m' | '6m' | '1y'>('6m');
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [isAiLoading, setIsAiLoading] = useState(false);
 
-  // Table row action modals
-  const [viewingBranch, setViewingBranch] = useState<Branch | null>(null);
-  const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
-  const [deletingBranchId, setDeletingBranchId] = useState<string | null>(null);
+  const activeTeachersCount = useMemo(
+    () => teachers.filter((t) => t.status === 'Active').length,
+    [teachers]
+  );
 
-  // Date Filter State
-  const [dateRangeFilter, setDateRangeFilter] = useState<'month' | 'today' | 'week' | 'year'>('month');
-  const [isDateDropdownOpen, setIsDateDropdownOpen] = useState(false);
+  const activeGroupsCount = useMemo(
+    () => groups.filter((g) => g.status !== 'Completed').length,
+    [groups]
+  );
 
-  // Growth Chart Range Filter
-  const [growthRange, setGrowthRange] = useState<'6m' | '3m' | '1y'>('6m');
-  const [isGrowthDropdownOpen, setIsGrowthDropdownOpen] = useState(false);
+  const scheduleConflicts = useMemo(() => detectScheduleConflicts(groups), [groups]);
 
-  // Branch Form
-  const [branchForm, setBranchForm] = useState({
-    name: '',
-    city: 'Urganch',
-    address: '',
-    phone: '+998',
-    managerName: '',
-    status: 'Active' as Branch['status'],
-  });
+  const aiSnapshot = useMemo(
+    () => ({
+      totalStudents: financials.totalStudents,
+      activeStudents: financials.activeStudents,
+      teachersCount: teachers.length,
+      groupsCount: groups.length,
+      paidIncome: financials.paidIncome,
+      unpaidIncome: financials.unpaidIncome,
+      unpaidCount: financials.unpaidCount,
+      expensesTotal: financials.expensesTotal,
+      netProfit: financials.netProfit,
+      attendanceRate: financials.overallAttendancePercentage,
+      conflictsCount: scheduleConflicts.length,
+      academicMonth: financials.currentAcademicMonth,
+    }),
+    [financials, teachers.length, groups.length, scheduleConflicts.length]
+  );
 
-  // Admin Form
-  const [adminForm, setAdminForm] = useState({
-    fullName: '',
-    email: '',
-    phone: '+998',
-    branchId: branches[0]?.id || 'BR-01',
-    role: 'branch_admin' as const,
-    status: 'active' as const,
-  });
+  const deterministicInsights = useMemo(
+    () => buildDeterministicOperationalSummary(aiSnapshot, scheduleConflicts),
+    [aiSnapshot, scheduleConflicts]
+  );
 
-  // Teacher Form
-  const [teacherForm, setTeacherForm] = useState({
-    fullName: '',
-    email: '',
-    phone: '+998',
-    subjects: 'Matematika',
-    experienceYears: 5,
-  });
-
-  // Student Form
-  const [studentForm, setStudentForm] = useState({
-    fullName: '',
-    phone: '+998',
-    parentName: '',
-    parentPhone: '+998',
-    groupName: 'Matematika 5-A',
-    monthlyFee: 350000,
-  });
-
-  // Exact KPI Counts
-  const totalBranchesCount = branches.length || 6;
-  const totalAdminsCount = admins.length || 12;
-  const totalTeachersCount = teachers.length > 20 ? teachers.length : 28;
-  const totalGroupsCount = groups.length > 20 ? groups.length : 52;
-  const totalStudentsCount = students.length > 100 ? students.length : 684;
-
-  // Area Chart Data: O‘quvchilar dinamikasi
-  const dynamicGrowthData = useMemo(() => {
-    if (growthRange === '3m') {
-      return [
-        { month: 'Iyul', students: 510 },
-        { month: 'Avg', students: 595 },
-        { month: 'Sen', students: 684 },
-      ];
+  const handleAskAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiQuestion.trim() || isAiLoading) return;
+    setIsAiLoading(true);
+    setAiError(null);
+    setAiAnswer(null);
+    const res = await askLumosAiAssistant(aiQuestion, aiSnapshot);
+    if (res.answer) {
+      setAiAnswer(res.answer);
+    } else {
+      setAiError(res.error || 'AI xizmati javob bera olmadi.');
     }
-    if (growthRange === '1y') {
-      return [
-        { month: 'Okt', students: 280 },
-        { month: 'Dek', students: 340 },
-        { month: 'Fev', students: 410 },
-        { month: 'Apr', students: 480 },
-        { month: 'Iyun', students: 560 },
-        { month: 'Avg', students: 620 },
-        { month: 'Sen', students: 684 },
-      ];
+    setIsAiLoading(false);
+  };
+
+  // Real student enrollment growth computed from students[].joinedDate
+  const growthChartData = useMemo(() => {
+    const monthsBack = growthRange === '3m' ? 3 : growthRange === '1y' ? 12 : 6;
+    const now = new Date();
+    const buckets: { key: string; label: string; students: number }[] = [];
+
+    for (let i = monthsBack - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('uz-UZ', { month: 'short' });
+      buckets.push({ key, label, students: 0 });
     }
-    return [
-      { month: 'Apr', students: 380 },
-      { month: 'May', students: 430 },
-      { month: 'Iyun', students: 495 },
-      { month: 'Iyul', students: 550 },
-      { month: 'Avg', students: 615 },
-      { month: 'Sen', students: 684 },
-    ];
-  }, [growthRange]);
 
-  // Donut Chart Data: Markazlar bo‘yicha o‘quvchilar (Lumos Palette)
-  const donutData = useMemo(() => {
-    return [
-      { name: 'Toshkent', value: 36, count: 246, color: C.primary },
-      { name: 'Urganch', value: 28, count: 192, color: C.gold },
-      { name: 'Xiva', value: 20, count: 137, color: C.primaryDark },
-      { name: 'Buxoro', value: 16, count: 109, color: '#DFBC76' },
-    ];
-  }, []);
-
-  // Recent Activity Feed
-  const recentActivities = [
-    {
-      id: 'act-1',
-      title: 'Yangi o‘quvchi qo‘shildi',
-      subtitle: 'Lumos Toshkent markazi',
-      time: '12:45',
-      icon: Users,
-    },
-    {
-      id: 'act-2',
-      title: 'Guruh yaratildi',
-      subtitle: 'Matematika 5–A',
-      time: '10:20',
-      icon: Layers,
-    },
-    {
-      id: 'act-3',
-      title: 'Dars qo‘shildi',
-      subtitle: 'Algebra, 1-dars',
-      time: '08:40',
-      icon: BookOpen,
-    },
-    {
-      id: 'act-4',
-      title: 'To‘lov tasdiqlandi',
-      subtitle: 'Madina Sodiqova',
-      time: '08:15',
-      icon: CreditCard,
-    },
-  ];
-
-  // Handlers for Add Forms
-  const handleCreateBranch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!branchForm.name.trim() || !branchForm.address.trim()) return;
-
-    addBranch({
-      name: branchForm.name.trim(),
-      city: branchForm.city.trim(),
-      address: branchForm.address.trim(),
-      phone: branchForm.phone.trim(),
-      managerName: branchForm.managerName.trim() || 'Admin biriktirilmagan',
-      studentCount: 0,
-      teacherCount: 0,
-      groupsCount: 0,
-      monthlyRevenue: 0,
-      status: branchForm.status,
-    });
-
-    setIsAddBranchOpen(false);
-    setBranchForm({
-      name: '',
-      city: 'Urganch',
-      address: '',
-      phone: '+998',
-      managerName: '',
-      status: 'Active',
-    });
-  };
-
-  const handleCreateAdmin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminForm.fullName.trim() || !adminForm.email.trim()) return;
-
-    const b = branches.find((item) => item.id === adminForm.branchId);
-
-    addAdmin({
-      fullName: adminForm.fullName.trim(),
-      email: adminForm.email.trim().toLowerCase(),
-      phone: adminForm.phone.trim(),
-      branchId: adminForm.branchId,
-      branchName: b?.name || 'Lumos Filiali',
-      role: adminForm.role,
-      status: adminForm.status,
-      lastActive: 'Hozir faol',
-    });
-
-    setIsAddAdminOpen(false);
-    setAdminForm({
-      fullName: '',
-      email: '',
-      phone: '+998',
-      branchId: branches[0]?.id || 'BR-01',
-      role: 'branch_admin',
-      status: 'active',
-    });
-  };
-
-  const handleCreateTeacher = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!teacherForm.fullName.trim()) return;
-
-    addTeacher({
-      fullName: teacherForm.fullName.trim(),
-      email: `${teacherForm.fullName.toLowerCase().replace(/\s+/g, '')}@lumos.uz`,
-      phone: teacherForm.phone.trim(),
-      subjects: [teacherForm.subjects],
-      baseSalary: 4500000,
-      bonusPerStudent: 25000,
-      schedule: 'Dush, Chor, Juma',
-      status: 'Active',
-      avatar: '',
-      joinedDate: new Date().toISOString().split('T')[0],
-    });
-
-    setIsAddTeacherOpen(false);
-    setTeacherForm({
-      fullName: '',
-      email: '',
-      phone: '+998',
-      subjects: 'Matematika',
-      experienceYears: 5,
-    });
-  };
-
-  const handleCreateStudent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!studentForm.fullName.trim()) return;
-
-    addStudent({
-      fullName: studentForm.fullName.trim(),
-      phone: studentForm.phone.trim(),
-      parentName: studentForm.parentName.trim(),
-      parentPhone: studentForm.parentPhone.trim(),
-      groupName: studentForm.groupName,
-      monthlyFee: studentForm.monthlyFee,
-      status: 'Active',
-      joinedDate: new Date().toISOString().split('T')[0],
-      avatar: '',
-      birthDate: '2010-01-01',
-      gender: 'Male',
-      email: '',
-      groupId: 'GRP-01',
-      teacherId: 'TCH-01',
-      teacherName: 'Ustoz',
-    });
-
-    setIsAddStudentOpen(false);
-    setStudentForm({
-      fullName: '',
-      phone: '+998',
-      parentName: '',
-      parentPhone: '+998',
-      groupName: 'Matematika 5-A',
-      monthlyFee: 350000,
-    });
-  };
-
-  const handleConfirmDeleteBranch = () => {
-    if (deletingBranchId) {
-      deleteBranch(deletingBranchId);
-      setDeletingBranchId(null);
+    // Cumulative active/total students enrolled up to end of each month bucket
+    for (const bucket of buckets) {
+      const countUpToMonth = students.filter((s) => {
+        if (!s.joinedDate) return false;
+        const ym = s.joinedDate.slice(0, 7);
+        return ym <= bucket.key;
+      }).length;
+      bucket.students = countUpToMonth;
     }
-  };
 
-  const handleSaveEditBranch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingBranch || !branchForm.name.trim()) return;
+    return buckets;
+  }, [students, growthRange]);
 
-    updateBranch(editingBranch.id, {
-      name: branchForm.name.trim(),
-      city: branchForm.city.trim(),
-      managerName: branchForm.managerName.trim(),
+  // Real distribution by group subject
+  const subjectDistribution = useMemo(() => {
+    const counts = new Map<string, number>();
+    const groupSubjectMap = new Map<string, string>();
+    groups.forEach((g) => {
+      groupSubjectMap.set(g.id, g.subject || g.name);
     });
 
-    setEditingBranch(null);
-  };
+    students.forEach((s) => {
+      if (s.status !== 'Active' && s.status !== 'Trial') return;
+      const subject = groupSubjectMap.get(s.groupId) || s.groupName || 'Boshqa';
+      counts.set(subject, (counts.get(subject) ?? 0) + 1);
+    });
+
+    const total = Array.from(counts.values()).reduce((sum, v) => sum + v, 0);
+    if (total === 0) return [];
+
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, count], idx) => ({
+        name,
+        count,
+        value: Math.round((count / total) * 100),
+        color: CHART_COLORS[idx % CHART_COLORS.length],
+      }));
+  }, [groups, students]);
+
+  // Overdue / Unpaid students for current academic month
+  const unpaidStudentsList = useMemo(() => {
+    const month = financials.currentAcademicMonth;
+    return students
+      .filter((s) => {
+        if (s.status !== 'Active' && s.status !== 'Trial') return false;
+        const p = s.payments?.[month];
+        return !p || p.status === 'Unpaid' || p.status === 'Overdue';
+      })
+      .slice(0, 6);
+  }, [students, financials.currentAcademicMonth]);
 
   return (
-    <div className="min-h-screen p-6 lg:p-8 space-y-6" style={{ background: C.pageBg }}>
-      
-      {/* ── 1. PAGE HEADER & DATE FILTER ──────────────────────────────────── */}
+    <div className="min-h-full bg-[#F8F6F2] text-[#1F2937] p-4 sm:p-6 lg:p-8 space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight" style={{ color: C.textPrimary }}>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1F2937]">
             Dashboard
           </h1>
-          <p className="text-xs sm:text-sm mt-0.5" style={{ color: C.textSecondary }}>
-            Lumos ta’lim tizimining umumiy tahliliy boshqaruv paneli
+          <p className="text-sm text-[#667085] mt-1">
+            Lumos o‘quv markazining haqiqiy ko‘rsatkichlari ({financials.currentAcademicMonth} oyi)
           </p>
         </div>
 
-        {/* Date Picker Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setIsDateDropdownOpen(!isDateDropdownOpen)}
-            className="flex items-center gap-3.5 rounded-xl px-4 py-2.5 transition-all cursor-pointer text-left"
-            style={{
-              background: C.cardBg,
-              border: `1px solid ${C.border}`,
-              boxShadow: '0 1px 3px rgba(111,16,40,0.03)',
-            }}
-          >
-            <Calendar className="h-4 w-4 shrink-0" style={{ color: C.primary }} />
-            <div className="flex flex-col">
-              <span className="text-xs font-bold leading-tight" style={{ color: C.textPrimary }}>
-                {dateRangeFilter === 'today'
-                  ? 'Bugungi ko‘rsatkichlar'
-                  : dateRangeFilter === 'week'
-                  ? 'Haftalik ko‘rsatkichlar'
-                  : dateRangeFilter === 'year'
-                  ? 'Yillik (2026) ko‘rsatkichlar'
-                  : 'Oylik: Sentabr 2026'}
-              </span>
-              <span className="text-[10px] font-medium leading-tight mt-0.5" style={{ color: C.textMuted }}>
-                Tanlangan davr
-              </span>
-            </div>
-            <ChevronDown className="h-4 w-4 ml-1 shrink-0" style={{ color: C.textMuted }} />
-          </button>
-
-          {isDateDropdownOpen && (
-            <div
-              className="absolute right-0 mt-2 w-52 rounded-xl p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100"
-              style={{ background: C.cardBg, border: `1px solid ${C.border}` }}
-            >
-              {[
-                { id: 'today', label: 'Bugun' },
-                { id: 'week', label: 'Bu hafta' },
-                { id: 'month', label: 'Shu oy (Sentabr)' },
-                { id: 'year', label: 'Shu yil (2026)' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setDateRangeFilter(item.id as any);
-                    setIsDateDropdownOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer"
-                  style={{
-                    background: dateRangeFilter === item.id ? C.primary : 'transparent',
-                    color: dateRangeFilter === item.id ? '#FFFFFF' : C.textPrimary,
-                  }}
-                >
-                  <span>{item.label}</span>
-                  {dateRangeFilter === item.id && <Check className="h-3.5 w-3.5" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="md"
+          onClick={() => void refreshData()}
+          disabled={isLoading}
+          leftIcon={<RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
+        >
+          Ma’lumotlarni yangilash
+        </Button>
       </div>
 
-      {/* ── 2. EXACT 5 KPI CARDS ROW ──────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        {/* KPI 1: Markazlar */}
+      {/* Sync / Schedule Conflict Alerts */}
+      {error && (
         <div
-          onClick={() => onNavigateTab('branches')}
-          className="rounded-2xl p-4 flex items-center gap-3.5 transition-all cursor-pointer group"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
+          role="alert"
+          className="p-4 rounded-2xl bg-[#FDF2F2] border border-[#F5C6C2] text-[#C0392B] text-xs flex items-center justify-between gap-3"
         >
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-            style={{ background: C.burgundyLight, color: C.primary }}
-          >
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-              {totalBranchesCount}
-            </p>
-            <p className="text-xs font-medium mt-0.5" style={{ color: C.textSecondary }}>
-              Markazlar
-            </p>
-            <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-0.5" style={{ color: C.success }}>
-              <span>↑ 0%</span>
-              <span className="font-normal ml-1" style={{ color: C.textMuted }}>O‘tgan oyga nisbatan</span>
-            </p>
-          </div>
+          <span>{error}</span>
+          <Button variant="outline" size="sm" onClick={() => void refreshData()}>
+            Qayta urinish
+          </Button>
         </div>
+      )}
 
-        {/* KPI 2: Adminlar */}
-        <div
-          onClick={() => onNavigateTab('credentials')}
-          className="rounded-2xl p-4 flex items-center gap-3.5 transition-all cursor-pointer group"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-            style={{ background: C.goldBg, color: C.goldText }}
-          >
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-              {totalAdminsCount}
-            </p>
-            <p className="text-xs font-medium mt-0.5" style={{ color: C.textSecondary }}>
-              Adminlar
-            </p>
-            <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-0.5" style={{ color: C.success }}>
-              <span>↑ 9%</span>
-              <span className="font-normal ml-1" style={{ color: C.textMuted }}>O‘tgan oyga nisbatan</span>
-            </p>
-          </div>
-        </div>
-
-        {/* KPI 3: O‘qituvchilar */}
-        <div
-          onClick={() => onNavigateTab('teachers')}
-          className="rounded-2xl p-4 flex items-center gap-3.5 transition-all cursor-pointer group"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-            style={{ background: C.burgundyLight, color: C.primary }}
-          >
-            <GraduationCap className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-              {totalTeachersCount.toLocaleString()}
-            </p>
-            <p className="text-xs font-medium mt-0.5" style={{ color: C.textSecondary }}>
-              O‘qituvchilar
-            </p>
-            <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-0.5" style={{ color: C.success }}>
-              <span>↑ 12%</span>
-              <span className="font-normal ml-1" style={{ color: C.textMuted }}>Faol ustozlar</span>
-            </p>
-          </div>
-        </div>
-
-        {/* KPI 4: Guruhlar */}
-        <div
-          onClick={() => onNavigateTab('groups')}
-          className="rounded-2xl p-4 flex items-center gap-3.5 transition-all cursor-pointer group"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-            style={{ background: C.goldBg, color: C.goldText }}
-          >
-            <BookOpen className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-              {totalGroupsCount}
-            </p>
-            <p className="text-xs font-medium mt-0.5" style={{ color: C.textSecondary }}>
-              Guruhlar
-            </p>
-            <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-0.5" style={{ color: C.success }}>
-              <span>↑ 8%</span>
-              <span className="font-normal ml-1" style={{ color: C.textMuted }}>O‘tgan oyga nisbatan</span>
-            </p>
-          </div>
-        </div>
-
-        {/* KPI 5: O‘quvchilar */}
-        <div
-          onClick={() => onNavigateTab('students')}
-          className="col-span-2 lg:col-span-1 rounded-2xl p-4 flex items-center gap-3.5 transition-all cursor-pointer group"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-            style={{ background: C.successBg, color: C.success }}
-          >
-            <Users className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-              {totalStudentsCount.toLocaleString()}
-            </p>
-            <p className="text-xs font-medium mt-0.5" style={{ color: C.textSecondary }}>
-              O‘quvchilar
-            </p>
-            <p className="text-[11px] font-semibold mt-0.5 flex items-center gap-0.5" style={{ color: C.success }}>
-              <span>↑ 22%</span>
-              <span className="font-normal ml-1" style={{ color: C.textMuted }}>Faol talabalar</span>
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ── 3. MIDDLE ROW (CHARTS & QUICK ACTIONS) ────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        
-        {/* CHART 1: O‘quvchilar dinamikasi (AreaChart) - 5 cols */}
-        <div
-          className="lg:col-span-5 rounded-2xl p-5 flex flex-col justify-between"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div className="flex items-center justify-between pb-3" style={{ borderBottom: `1px solid ${C.border}` }}>
+      {scheduleConflicts.length > 0 && (
+        <div className="p-4 rounded-2xl bg-[#F7F0E2] border border-[#E8D8B8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-[#8A641C]">
+            <AlertTriangle className="w-4 h-4 text-[#C89B3C] shrink-0 mt-0.5" />
             <div>
-              <h3 className="text-sm font-bold" style={{ color: C.textPrimary }}>
-                O‘quvchilar dinamikasi
-              </h3>
-              <p className="text-[11px] mt-0.5" style={{ color: C.textSecondary }}>
-                Qabul qilingan o‘quvchilar o‘sish ko‘rsatkichi
+              <p className="font-bold">
+                Dars jadvalida {scheduleConflicts.length} ta kesishuv aniqlandi
+              </p>
+              <p className="mt-0.5">
+                Bir vaqtning o‘zida band qilingan xona yoki ustoz jadvallarini tekshiring.
               </p>
             </div>
-
-            {/* Dropdown filter */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIsGrowthDropdownOpen(!isGrowthDropdownOpen)}
-                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
-                style={{
-                  background: C.cardBg,
-                  border: `1px solid ${C.border}`,
-                  color: C.textSecondary,
-                }}
-              >
-                <span>{growthRange === '6m' ? 'So‘nggi 6 oy' : growthRange === '3m' ? 'So‘nggi 3 oy' : '1 yil'}</span>
-                <ChevronDown className="h-3.5 w-3.5" style={{ color: C.textMuted }} />
-              </button>
-
-              {isGrowthDropdownOpen && (
-                <div
-                  className="absolute right-0 mt-1 w-32 rounded-xl p-1 shadow-lg z-20"
-                  style={{ background: C.cardBg, border: `1px solid ${C.border}` }}
-                >
-                  {[
-                    { id: '3m', label: 'So‘nggi 3 oy' },
-                    { id: '6m', label: 'So‘nggi 6 oy' },
-                    { id: '1y', label: '1 yil' },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setGrowthRange(item.id as any);
-                        setIsGrowthDropdownOpen(false);
-                      }}
-                      className="flex w-full px-2.5 py-1.5 text-xs text-left rounded-lg transition-colors cursor-pointer"
-                      style={{
-                        background: growthRange === item.id ? C.primary : 'transparent',
-                        color: growthRange === item.id ? '#FFFFFF' : C.textPrimary,
-                      }}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
-
-          <div className="mt-4 h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dynamicGrowthData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="areaGradientBurgundy" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={C.primary} stopOpacity={0.25} />
-                    <stop offset="95%" stopColor={C.primary} stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  stroke={C.textMuted}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke={C.textMuted}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                  ticks={[0, 250, 500, 750]}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: C.border,
-                    borderRadius: '12px',
-                    color: C.textPrimary,
-                    fontSize: '12px',
-                    boxShadow: '0 4px 12px rgba(111, 16, 40, 0.08)',
-                  }}
-                  formatter={(val: any) => [`${val} nafar`, 'O‘quvchilar']}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="students"
-                  stroke={C.primary}
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#areaGradientBurgundy)"
-                  dot={{ r: 4, fill: C.primary, stroke: '#FFFFFF', strokeWidth: 2 }}
-                  activeDot={{ r: 6, fill: C.primary, stroke: '#FFFFFF', strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <Button variant="gold" size="sm" onClick={() => onNavigateTab('schedule')}>
+            Jadvalni tekshirish
+          </Button>
         </div>
+      )}
 
-        {/* CHART 2: Markazlar bo‘yicha o‘quvchilar (Donut Chart) - 4 cols */}
-        <div
-          className="lg:col-span-4 rounded-2xl p-5 flex flex-col justify-between"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
+      {/* Primary KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigateTab('branches')}
+          className="text-left bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center gap-3.5 hover:border-[#6F1028]/35 transition-colors cursor-pointer"
         >
-          <div className="pb-3" style={{ borderBottom: `1px solid ${C.border}` }}>
-            <h3 className="text-sm font-bold" style={{ color: C.textPrimary }}>
-              Markazlar bo‘yicha o‘quvchilar
-            </h3>
-            <p className="text-[11px] mt-0.5" style={{ color: C.textSecondary }}>
-              Filiallar aro taqsimot ulushi
+          <div className="w-11 h-11 rounded-xl bg-[#F7E9ED] text-[#6F1028] flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xl font-bold text-[#1F2937]">{branches.length}</p>
+            <p className="text-xs font-medium text-[#667085]">Markazlar (lokal)</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('credentials')}
+          className="text-left bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center gap-3.5 hover:border-[#6F1028]/35 transition-colors cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#F7F0E2] text-[#8A641C] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xl font-bold text-[#1F2937]">{admins.length}</p>
+            <p className="text-xs font-medium text-[#667085]">Adminlar (lokal)</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('teachers')}
+          className="text-left bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center gap-3.5 hover:border-[#6F1028]/35 transition-colors cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#F7E9ED] text-[#6F1028] flex items-center justify-center shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xl font-bold text-[#1F2937]">{teachers.length}</p>
+            <p className="text-xs font-medium text-[#667085]">
+              O‘qituvchilar ({activeTeachersCount} faol)
             </p>
           </div>
+        </button>
 
-          <div className="mt-4 flex items-center justify-between gap-2">
-            {/* Donut with Center Text */}
-            <div className="relative h-56 w-48 shrink-0 flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => onNavigateTab('groups')}
+          className="text-left bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center gap-3.5 hover:border-[#6F1028]/35 transition-colors cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#F7F0E2] text-[#8A641C] flex items-center justify-center shrink-0">
+            <BookOpen className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xl font-bold text-[#1F2937]">{groups.length}</p>
+            <p className="text-xs font-medium text-[#667085]">
+              Guruhlar ({activeGroupsCount} faol)
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('students')}
+          className="col-span-2 lg:col-span-1 text-left bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center gap-3.5 hover:border-[#6F1028]/35 transition-colors cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#ECFDF5] text-[#16A36A] flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xl font-bold text-[#1F2937]">{financials.totalStudents}</p>
+            <p className="text-xs font-medium text-[#667085]">
+              O‘quvchilar ({financials.activeStudents} faol)
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* Real Financial & Attendance Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-[#667085]">Joriy oy tushumi</p>
+            <p className="text-lg font-bold text-[#16A36A] mt-1">
+              {formatUzs(financials.paidIncome)}
+            </p>
+          </div>
+          <Banknote className="w-5 h-5 text-[#16A36A]" />
+        </div>
+
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-[#667085]">Qarzdorlik ({financials.unpaidCount} ta)</p>
+            <p className="text-lg font-bold text-[#C0392B] mt-1">
+              {formatUzs(financials.unpaidIncome)}
+            </p>
+          </div>
+          <CreditCard className="w-5 h-5 text-[#C0392B]" />
+        </div>
+
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-[#667085]">Jami xarajatlar</p>
+            <p className="text-lg font-bold text-[#1F2937] mt-1">
+              {formatUzs(financials.expensesTotal)}
+            </p>
+          </div>
+          <Wallet className="w-5 h-5 text-[#8A641C]" />
+        </div>
+
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-[#667085]">Sof foyda · Davomat</p>
+            <p className="text-lg font-bold text-[#6F1028] mt-1">
+              {formatUzs(financials.netProfit)} · {financials.overallAttendancePercentage}%
+            </p>
+          </div>
+          <TrendingUp className="w-5 h-5 text-[#6F1028]" />
+        </div>
+      </div>
+
+      {/* Charts & Quick Actions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* AreaChart: Real enrollment dynamics */}
+        <div className="lg:col-span-5 bg-white border border-[#E7E1D8] rounded-2xl p-5 flex flex-col justify-between">
+          <div className="flex items-center justify-between pb-3 border-b border-[#E7E1D8]">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F2937]">O‘quvchilar dinamikasi</h3>
+              <p className="text-[11px] text-[#667085] mt-0.5">
+                Haqiqiy qo‘shilgan o‘quvchilar (`joinedDate`) bo‘yicha
+              </p>
+            </div>
+            <select
+              aria-label="Grafik davri"
+              value={growthRange}
+              onChange={(e) => setGrowthRange(e.target.value as '3m' | '6m' | '1y')}
+              className="h-8 px-2.5 rounded-lg border border-[#E7E1D8] bg-white text-xs font-medium text-[#1F2937]"
+            >
+              <option value="3m">3 oy</option>
+              <option value="6m">6 oy</option>
+              <option value="1y">1 yil</option>
+            </select>
+          </div>
+
+          <div className="mt-4 h-56 w-full">
+            {students.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#667085]">
+                Grafik uchun hali o‘quvchi yozuvlari mavjud emas.
+              </div>
+            ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donutData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={78}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {donutData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
+                <AreaChart data={growthChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="lumosArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6F1028" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#6F1028" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E7E1D8" vertical={false} />
+                  <XAxis dataKey="label" stroke="#98A2B3" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#98A2B3" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#FFFFFF',
-                      borderColor: C.border,
-                      borderRadius: '10px',
+                      borderColor: '#E7E1D8',
+                      borderRadius: '12px',
                       fontSize: '12px',
                     }}
-                    formatter={(val: any) => [`${val}%`, 'Ulush']}
+                    formatter={(val: any) => [`${val} nafar`, 'Jami o‘quvchilar']}
                   />
-                </PieChart>
+                  <Area
+                    type="monotone"
+                    dataKey="students"
+                    stroke="#6F1028"
+                    strokeWidth={2.5}
+                    fill="url(#lumosArea)"
+                  />
+                </AreaChart>
               </ResponsiveContainer>
-
-              {/* Center Overlay */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xl font-extrabold leading-tight" style={{ color: C.textPrimary }}>
-                  {totalStudentsCount}
-                </span>
-                <span className="text-[10px] font-medium leading-tight mt-0.5" style={{ color: C.textMuted }}>
-                  Jami o‘quvchi
-                </span>
-              </div>
-            </div>
-
-            {/* Right Legend */}
-            <div className="flex-1 space-y-2.5 pl-1">
-              {donutData.map((item) => (
-                <div key={item.name} className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="font-medium" style={{ color: C.textSecondary }}>{item.name}</span>
-                  </div>
-                  <span className="font-bold" style={{ color: C.textPrimary }}>{item.value}%</span>
-                </div>
-              ))}
-            </div>
+            )}
           </div>
         </div>
 
-        {/* QUICK ACTIONS: Tezkor amallar - 3 cols */}
-        <div
-          className="lg:col-span-3 rounded-2xl p-5 flex flex-col justify-between"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div className="pb-3" style={{ borderBottom: `1px solid ${C.border}` }}>
-            <h3 className="text-sm font-bold" style={{ color: C.textPrimary }}>
-              Tezkor amallar
-            </h3>
-            <p className="text-[11px] mt-0.5" style={{ color: C.textSecondary }}>
-              Asosiy elementlarni qo‘shish
+        {/* DonutChart: Real distribution by subject */}
+        <div className="lg:col-span-4 bg-white border border-[#E7E1D8] rounded-2xl p-5 flex flex-col justify-between">
+          <div className="pb-3 border-b border-[#E7E1D8]">
+            <h3 className="text-sm font-bold text-[#1F2937]">Fanlar bo‘yicha taqsimot</h3>
+            <p className="text-[11px] text-[#667085] mt-0.5">
+              Faol va sinovdagi o‘quvchilar ulushi
             </p>
           </div>
 
-          <div className="mt-3.5 space-y-2">
-            {/* Button 1: Markaz qo‘shish */}
-            <button
-              type="button"
-              onClick={() => setIsAddBranchOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl p-2.5 transition-all cursor-pointer group"
-              style={{
-                background: C.cardBg,
-                border: `1px solid ${C.border}`,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = C.primary;
-                e.currentTarget.style.background = C.rowHover;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = C.border;
-                e.currentTarget.style.background = C.cardBg;
-              }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105"
-                  style={{ background: C.burgundyLight, color: C.primary }}
-                >
-                  <Building2 className="h-4 w-4" />
-                </div>
-                <span className="text-xs font-bold" style={{ color: C.textPrimary }}>
-                  Markaz qo‘shish
-                </span>
-              </div>
-              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" style={{ color: C.textMuted }} />
-            </button>
-
-            {/* Button 2: Admin qo‘shish */}
-            <button
-              type="button"
-              onClick={() => setIsAddAdminOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl p-2.5 transition-all cursor-pointer group"
-              style={{
-                background: C.cardBg,
-                border: `1px solid ${C.border}`,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = C.primary;
-                e.currentTarget.style.background = C.rowHover;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = C.border;
-                e.currentTarget.style.background = C.cardBg;
-              }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105"
-                  style={{ background: C.goldBg, color: C.goldText }}
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                </div>
-                <span className="text-xs font-bold" style={{ color: C.textPrimary }}>
-                  Admin qo‘shish
-                </span>
-              </div>
-              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" style={{ color: C.textMuted }} />
-            </button>
-
-            {/* Button 3: O‘qituvchi qo‘shish */}
-            <button
-              type="button"
-              onClick={() => setIsAddTeacherOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl p-2.5 transition-all cursor-pointer group"
-              style={{
-                background: C.cardBg,
-                border: `1px solid ${C.border}`,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = C.primary;
-                e.currentTarget.style.background = C.rowHover;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = C.border;
-                e.currentTarget.style.background = C.cardBg;
-              }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105"
-                  style={{ background: C.burgundyLight, color: C.primary }}
-                >
-                  <GraduationCap className="h-4 w-4" />
-                </div>
-                <span className="text-xs font-bold" style={{ color: C.textPrimary }}>
-                  O‘qituvchi qo‘shish
-                </span>
-              </div>
-              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" style={{ color: C.textMuted }} />
-            </button>
-
-            {/* Button 4: O‘quvchi qo‘shish */}
-            <button
-              type="button"
-              onClick={() => setIsAddStudentOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl p-2.5 transition-all cursor-pointer group"
-              style={{
-                background: C.cardBg,
-                border: `1px solid ${C.border}`,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = C.primary;
-                e.currentTarget.style.background = C.rowHover;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = C.border;
-                e.currentTarget.style.background = C.cardBg;
-              }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105"
-                  style={{ background: C.successBg, color: C.success }}
-                >
-                  <Users className="h-4 w-4" />
-                </div>
-                <span className="text-xs font-bold" style={{ color: C.textPrimary }}>
-                  O‘quvchi qo‘shish
-                </span>
-              </div>
-              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" style={{ color: C.textMuted }} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── 4. BOTTOM ROW: MARKAZLAR RO‘YXATI & SO‘NGGI FAOLIYAT ─────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        
-        {/* TABLE: Markazlar ro‘yxati (lg:col-span-8) */}
-        <div
-          className="lg:col-span-8 rounded-2xl p-5 flex flex-col justify-between"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div>
-            <div className="flex items-center justify-between pb-3" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <div>
-                <h3 className="text-sm font-bold" style={{ color: C.textPrimary }}>
-                  Markazlar ro‘yxati
-                </h3>
-                <p className="text-[11px] mt-0.5" style={{ color: C.textSecondary }}>
-                  Faoliyat yuritayotgan filiallar umumiy statistikasi
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('branches')}
-                className="text-xs font-semibold hover:underline transition-colors cursor-pointer"
-                style={{ color: C.primary }}
-              >
-                Barchasini ko‘rish →
-              </button>
+          {subjectDistribution.length === 0 ? (
+            <div className="h-56 flex items-center justify-center text-xs text-[#667085]">
+              Taqsimot uchun faol guruh/o‘quvchi topilmadi.
             </div>
-
-            <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr style={{ background: C.tableHeader, borderBottom: `1px solid ${C.border}` }}>
-                    <th className="py-2.5 px-3 w-10 text-xs font-semibold" style={{ color: C.textPrimary }}>№</th>
-                    <th className="py-2.5 px-3 text-xs font-semibold" style={{ color: C.textPrimary }}>Markaz nomi</th>
-                    <th className="py-2.5 px-3 text-xs font-semibold" style={{ color: C.textPrimary }}>Joylashuvi</th>
-                    <th className="py-2.5 px-3 text-xs font-semibold" style={{ color: C.textPrimary }}>Admin</th>
-                    <th className="py-2.5 px-3 text-center text-xs font-semibold" style={{ color: C.textPrimary }}>O‘quvchilar</th>
-                    <th className="py-2.5 px-3 text-center text-xs font-semibold" style={{ color: C.textPrimary }}>Guruhlar</th>
-                    <th className="py-2.5 px-3 text-center text-xs font-semibold" style={{ color: C.textPrimary }}>Status</th>
-                    <th className="py-2.5 px-3 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody className="text-xs">
-                  {branches.map((b, idx) => (
-                    <tr
-                      key={b.id}
-                      className="transition-colors cursor-pointer"
-                      style={{ borderBottom: `1px solid ${C.border}` }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = C.rowHover)}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          ) : (
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <div className="relative h-52 w-44 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={subjectDistribution}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={50}
+                      outerRadius={72}
+                      paddingAngle={3}
+                      dataKey="value"
                     >
-                      <td className="py-3 px-3 font-medium" style={{ color: C.textMuted }}>
-                        {idx + 1}
-                      </td>
-                      <td className="py-3 px-3 font-bold" style={{ color: C.textPrimary }}>
-                        <div className="flex items-center gap-1.5">
-                          <Building2 className="h-3.5 w-3.5 shrink-0" style={{ color: C.primary }} />
-                          <span>{b.name}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span
-                          className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold"
-                          style={{ background: C.goldBg, color: C.goldText, border: '1px solid #E8D8B8' }}
-                        >
-                          {b.city}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 font-medium" style={{ color: C.textSecondary }}>
-                        {b.managerName}
-                      </td>
-                      <td className="py-3 px-3 text-center font-bold" style={{ color: C.textPrimary }}>
-                        {b.studentCount}
-                      </td>
-                      <td className="py-3 px-3 text-center font-semibold" style={{ color: C.textSecondary }}>
-                        {b.groupsCount}
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <span
-                          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                          style={{
-                            background: b.status === 'Active' ? C.successBg : C.goldBg,
-                            color: b.status === 'Active' ? C.success : C.goldText,
-                            border: `1px solid ${b.status === 'Active' ? '#C2EBD7' : '#E8D8B8'}`,
-                          }}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ background: b.status === 'Active' ? C.success : C.gold }}
-                          />
-                          {b.status === 'Active' ? 'Faol' : b.status === 'Planned' ? 'Rejada' : b.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <ActionDropdown
-                          direction="vertical"
-                          items={[
-                            {
-                              label: 'Ko‘rish',
-                              icon: Eye,
-                              onClick: () => setViewingBranch(b),
-                            },
-                            {
-                              label: 'Tahrirlash',
-                              icon: Edit2,
-                              onClick: () => {
-                                setEditingBranch(b);
-                                setBranchForm({
-                                  name: b.name,
-                                  city: b.city,
-                                  address: b.address,
-                                  phone: b.phone,
-                                  managerName: b.managerName,
-                                  status: b.status,
-                                });
-                              },
-                            },
-                            {
-                              label: 'O‘chirish',
-                              icon: Trash2,
-                              variant: 'danger',
-                              onClick: () => setDeletingBranchId(b.id),
-                            },
-                          ]}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Table Footer */}
-          <div className="mt-4 pt-3 flex items-center justify-between text-xs" style={{ borderTop: `1px solid ${C.border}`, color: C.textSecondary }}>
-            <span>Jami {branches.length} ta markaz</span>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer"
-                style={{ border: `1px solid ${C.border}`, color: C.textSecondary }}
-              >
-                &lt;
-              </button>
-              <button
-                type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-lg font-bold text-xs text-white"
-                style={{ background: C.primary }}
-              >
-                1
-              </button>
-              <button
-                type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer"
-                style={{ border: `1px solid ${C.border}`, color: C.textSecondary }}
-              >
-                &gt;
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* RECENT ACTIVITY: So‘nggi faoliyat (lg:col-span-4) */}
-        <div
-          className="lg:col-span-4 rounded-2xl p-5 flex flex-col justify-between"
-          style={{
-            background: C.cardBg,
-            border: `1px solid ${C.border}`,
-            boxShadow: '0 1px 4px rgba(111,16,40,0.03)',
-          }}
-        >
-          <div>
-            <div className="flex items-center justify-between pb-3" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <div>
-                <h3 className="text-sm font-bold" style={{ color: C.textPrimary }}>
-                  So‘nggi faoliyat
-                </h3>
-                <p className="text-[11px] mt-0.5" style={{ color: C.textSecondary }}>
-                  Tizimda bajarilgan amallar
-                </p>
+                      {subjectDistribution.map((entry, idx) => (
+                        <Cell key={entry.name + idx} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(val: any) => [`${val}%`, 'Ulush']} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-lg font-bold text-[#1F2937]">{financials.activeStudents}</span>
+                  <span className="text-[10px] text-[#98A2B3]">Faol</span>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('reports')}
-                className="text-xs font-semibold hover:underline transition-colors cursor-pointer"
-                style={{ color: C.primary }}
-              >
-                Barchasi →
-              </button>
-            </div>
 
-            <div className="mt-4 space-y-3.5">
-              {recentActivities.map((act) => {
-                const Icon = act.icon;
-                return (
-                  <div key={act.id} className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                        style={{ background: C.burgundyLight, color: C.primary }}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold leading-tight" style={{ color: C.textPrimary }}>
-                          {act.title}
-                        </p>
-                        <p className="text-[11px] mt-0.5 leading-tight" style={{ color: C.textSecondary }}>
-                          {act.subtitle}
-                        </p>
-                      </div>
+              <div className="flex-1 space-y-2">
+                {subjectDistribution.map((item) => (
+                  <div key={item.name} className="flex items-center justify-between text-xs gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="text-[#667085] truncate">{item.name}</span>
                     </div>
-                    <span className="text-[11px] font-medium" style={{ color: C.textMuted }}>
-                      {act.time}
+                    <span className="font-bold text-[#1F2937] shrink-0">
+                      {item.count} ({item.value}%)
                     </span>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
+          )}
+        </div>
+
+        {/* Quick Actions */}
+        <div className="lg:col-span-3 bg-white border border-[#E7E1D8] rounded-2xl p-5 flex flex-col justify-between">
+          <div className="pb-3 border-b border-[#E7E1D8]">
+            <h3 className="text-sm font-bold text-[#1F2937]">Tezkor amallar</h3>
+            <p className="text-[11px] text-[#667085] mt-0.5">Asosiy bo‘limlarga o‘tish</p>
           </div>
 
-          <div
-            className="mt-5 p-3 rounded-xl flex items-center justify-between"
-            style={{ background: C.goldBg, border: '1px solid #E8D8B8' }}
-          >
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4" style={{ color: C.goldText }} />
-              <span className="text-xs font-semibold" style={{ color: C.goldText }}>
-                Tizim statusi
-              </span>
-            </div>
-            <span className="text-xs font-bold" style={{ color: C.success }}>
-              ● 100% Barqaror
-            </span>
+          <div className="mt-3.5 space-y-2">
+            {[
+              { label: 'O‘quvchi qo‘shish', icon: Users, onClick: () => setIsAddStudentModalOpen(true) },
+              { label: 'To‘lov qabul qilish', icon: CreditCard, onClick: () => setIsReceivePaymentModalOpen(true) },
+              { label: 'Guruh yaratish', icon: Layers, onClick: () => setIsAddGroupModalOpen(true) },
+              { label: 'O‘qituvchi qo‘shish', icon: GraduationCap, onClick: () => setIsAddTeacherModalOpen(true) },
+              { label: 'Davomat belgilash', icon: CalendarCheck, onClick: () => onNavigateTab('attendance') },
+              { label: 'Hisobotlarni ko‘rish', icon: Calendar, onClick: () => onNavigateTab('reports') },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={item.onClick}
+                className="w-full flex items-center justify-between rounded-xl p-2.5 bg-white border border-[#E7E1D8] hover:border-[#6F1028] hover:bg-[#FCF8F5] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5 text-xs font-semibold text-[#1F2937]">
+                  <item.icon className="w-4 h-4 text-[#6F1028]" />
+                  {item.label}
+                </span>
+                <ChevronRight className="w-4 h-4 text-[#98A2B3]" />
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* ── MODAL 1: ADD BRANCH ───────────────────────────────────────────── */}
-      <Modal
-        isOpen={isAddBranchOpen}
-        onClose={() => setIsAddBranchOpen(false)}
-        title="Yangi Markaz Qo‘shish"
-        maxWidth="md"
-      >
-        <form onSubmit={handleCreateBranch} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-              Markaz Nomi *
-            </label>
-            <Input
-              required
-              placeholder="Masalan: Lumos Samarqand Filiali"
-              value={branchForm.name}
-              onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
-            />
+      {/* Bottom Row: Unpaid Alerts & Real Notifications */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Overdue / Unpaid Students */}
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F3EEE7] border-b border-[#E7E1D8] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1F2937]">
+              To‘lov kutilayotgan o‘quvchilar ({financials.currentAcademicMonth})
+            </h3>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('payments')}
+              className="text-xs font-semibold text-[#6F1028] hover:underline cursor-pointer"
+            >
+              Barchasi
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Shahar / Joylashuv *
-              </label>
-              <Input
-                required
-                placeholder="Urganch, Toshkent, Xiva..."
-                value={branchForm.city}
-                onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Aloqa Telefoni
-              </label>
-              <Input
-                placeholder="+998 (71) 200-00-00"
-                value={branchForm.phone}
-                onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-              To‘liq Manzil *
-            </label>
-            <Input
-              required
-              placeholder="Ko‘cha, bino raqami yoki mo‘ljal"
-              value={branchForm.address}
-              onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Mas’ul Admin / Rahbar
-              </label>
-              <Input
-                placeholder="F.I.O"
-                value={branchForm.managerName}
-                onChange={(e) => setBranchForm({ ...branchForm, managerName: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Status
-              </label>
-              <Select
-                value={branchForm.status}
-                onChange={(e) =>
-                  setBranchForm({ ...branchForm, status: e.target.value as any })
-                }
-              >
-                <option value="Active">Faol</option>
-                <option value="Planned">Rejada</option>
-                <option value="Renovation">Ta’mirda</option>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
-            <Button variant="ghost" type="button" onClick={() => setIsAddBranchOpen(false)}>
-              Bekor qilish
-            </Button>
-            <Button variant="primary" type="submit">
-              Markazni saqlash
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ── MODAL 2: ADD ADMIN ────────────────────────────────────────────── */}
-      <Modal
-        isOpen={isAddAdminOpen}
-        onClose={() => setIsAddAdminOpen(false)}
-        title="Yangi Admin Qo‘shish"
-        maxWidth="md"
-      >
-        <form onSubmit={handleCreateAdmin} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-              F.I.O *
-            </label>
-            <Input
-              required
-              placeholder="Ism Familiya"
-              value={adminForm.fullName}
-              onChange={(e) => setAdminForm({ ...adminForm, fullName: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Email / Login *
-              </label>
-              <Input
-                required
-                type="email"
-                placeholder="admin@lumos.uz"
-                value={adminForm.email}
-                onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Telefon Raqami
-              </label>
-              <Input
-                placeholder="+998 (90) 000-00-00"
-                value={adminForm.phone}
-                onChange={(e) => setAdminForm({ ...adminForm, phone: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Biriktiriladigan Markaz *
-              </label>
-              <Select
-                value={adminForm.branchId}
-                onChange={(e) => setAdminForm({ ...adminForm, branchId: e.target.value })}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Rol
-              </label>
-              <Select
-                value={adminForm.role}
-                onChange={(e) => setAdminForm({ ...adminForm, role: e.target.value as any })}
-              >
-                <option value="branch_admin">Filial Admini</option>
-                <option value="manager">Menejer</option>
-                <option value="super_admin">Super Admin</option>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
-            <Button variant="ghost" type="button" onClick={() => setIsAddAdminOpen(false)}>
-              Bekor qilish
-            </Button>
-            <Button variant="primary" type="submit">
-              Adminni saqlash
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ── MODAL 3: ADD TEACHER ──────────────────────────────────────────── */}
-      <Modal
-        isOpen={isAddTeacherOpen}
-        onClose={() => setIsAddTeacherOpen(false)}
-        title="Yangi O‘qituvchi Qo‘shish"
-        maxWidth="md"
-      >
-        <form onSubmit={handleCreateTeacher} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-              Ustoz F.I.O *
-            </label>
-            <Input
-              required
-              placeholder="Ustoz Ismi Familiyasi"
-              value={teacherForm.fullName}
-              onChange={(e) => setTeacherForm({ ...teacherForm, fullName: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Mutaxassislik / Fan *
-              </label>
-              <Input
-                required
-                placeholder="Matematika, Ingliz tili..."
-                value={teacherForm.subjects}
-                onChange={(e) => setTeacherForm({ ...teacherForm, subjects: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Telefon
-              </label>
-              <Input
-                placeholder="+998 (90) 000-00-00"
-                value={teacherForm.phone}
-                onChange={(e) => setTeacherForm({ ...teacherForm, phone: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
-            <Button variant="ghost" type="button" onClick={() => setIsAddTeacherOpen(false)}>
-              Bekor qilish
-            </Button>
-            <Button variant="primary" type="submit">
-              Ustozni saqlash
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ── MODAL 4: ADD STUDENT ──────────────────────────────────────────── */}
-      <Modal
-        isOpen={isAddStudentOpen}
-        onClose={() => setIsAddStudentOpen(false)}
-        title="Yangi O‘quvchi Qo‘shish"
-        maxWidth="md"
-      >
-        <form onSubmit={handleCreateStudent} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-              O‘quvchi F.I.O *
-            </label>
-            <Input
-              required
-              placeholder="Ism Familiya"
-              value={studentForm.fullName}
-              onChange={(e) => setStudentForm({ ...studentForm, fullName: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                O‘quvchi Telefoni
-              </label>
-              <Input
-                placeholder="+998 (90) 000-00-00"
-                value={studentForm.phone}
-                onChange={(e) => setStudentForm({ ...studentForm, phone: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Guruh
-              </label>
-              <Input
-                placeholder="Matematika 5-A"
-                value={studentForm.groupName}
-                onChange={(e) => setStudentForm({ ...studentForm, groupName: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Ota-ona Ismi
-              </label>
-              <Input
-                placeholder="Ota-ona F.I.O"
-                value={studentForm.parentName}
-                onChange={(e) => setStudentForm({ ...studentForm, parentName: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Oylik to‘lov (so‘m)
-              </label>
-              <Input
-                type="number"
-                value={studentForm.monthlyFee}
-                onChange={(e) => setStudentForm({ ...studentForm, monthlyFee: Number(e.target.value) })}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
-            <Button variant="ghost" type="button" onClick={() => setIsAddStudentOpen(false)}>
-              Bekor qilish
-            </Button>
-            <Button variant="primary" type="submit">
-              O‘quvchini saqlash
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ── VIEW BRANCH MODAL ─────────────────────────────────────────────── */}
-      {viewingBranch && (
-        <Modal
-          isOpen={!!viewingBranch}
-          onClose={() => setViewingBranch(null)}
-          title={viewingBranch.name}
-          maxWidth="sm"
-        >
-          <div className="space-y-3 text-xs">
-            <div className="flex justify-between py-1.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <span style={{ color: C.textSecondary }}>Shahar:</span>
-              <span className="font-bold" style={{ color: C.textPrimary }}>{viewingBranch.city}</span>
-            </div>
-            <div className="flex justify-between py-1.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <span style={{ color: C.textSecondary }}>Manzil:</span>
-              <span className="font-bold" style={{ color: C.textPrimary }}>{viewingBranch.address}</span>
-            </div>
-            <div className="flex justify-between py-1.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <span style={{ color: C.textSecondary }}>Mas’ul Admin:</span>
-              <span className="font-bold" style={{ color: C.textPrimary }}>{viewingBranch.managerName}</span>
-            </div>
-            <div className="flex justify-between py-1.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <span style={{ color: C.textSecondary }}>O‘quvchilar soni:</span>
-              <span className="font-bold" style={{ color: C.textPrimary }}>{viewingBranch.studentCount} nafar</span>
-            </div>
-            <div className="flex justify-between py-1.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-              <span style={{ color: C.textSecondary }}>Guruhlar soni:</span>
-              <span className="font-bold" style={{ color: C.textPrimary }}>{viewingBranch.groupsCount} ta</span>
-            </div>
-            <div className="flex justify-end pt-3">
-              <Button variant="primary" onClick={() => setViewingBranch(null)}>
-                Yopish
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* ── EDIT BRANCH MODAL ─────────────────────────────────────────────── */}
-      {editingBranch && (
-        <Modal
-          isOpen={!!editingBranch}
-          onClose={() => setEditingBranch(null)}
-          title="Markazni Tahrirlash"
-          maxWidth="md"
-        >
-          <form onSubmit={handleSaveEditBranch} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                Markaz Nomi *
-              </label>
-              <Input
-                required
-                value={branchForm.name}
-                onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                  Shahar
-                </label>
-                <Input
-                  required
-                  value={branchForm.city}
-                  onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })}
-                />
+          <div className="divide-y divide-[#E7E1D8]">
+            {unpaidStudentsList.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#667085]">
+                Joriy oyda qarzdor o‘quvchilar topilmadi.
               </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: C.textPrimary }}>
-                  Mas’ul Admin
-                </label>
-                <Input
-                  value={branchForm.managerName}
-                  onChange={(e) => setBranchForm({ ...branchForm, managerName: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-4" style={{ borderTop: `1px solid ${C.border}` }}>
-              <Button variant="ghost" type="button" onClick={() => setEditingBranch(null)}>
-                Bekor qilish
-              </Button>
-              <Button variant="primary" type="submit">
-                Saqlash
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
+            ) : (
+              unpaidStudentsList.map((student) => (
+                <div
+                  key={student.id}
+                  className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#FCF8F5]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStudentId(student.id);
+                      onNavigateTab('students');
+                    }}
+                    className="text-left min-w-0 cursor-pointer"
+                  >
+                    <p className="text-sm font-semibold text-[#1F2937] truncate">
+                      {student.fullName}
+                    </p>
+                    <p className="text-xs text-[#667085] truncate">
+                      {student.groupName} · {student.parentPhone || student.phone}
+                    </p>
+                  </button>
+                  <span className="text-xs font-bold text-[#C0392B] shrink-0">
+                    {formatUzs(student.monthlyFee)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
 
-      {/* ── CONFIRM DELETE MODAL ──────────────────────────────────────────── */}
-      <ConfirmDialog
-        isOpen={!!deletingBranchId}
-        onClose={() => setDeletingBranchId(null)}
-        onConfirm={handleConfirmDeleteBranch}
-        title="Markazni O‘chirish"
-        message="Haqiqatan ham ushbu markazni ro‘yxatdan o‘chirmoqchimisiz?"
-        confirmLabel="O‘chirish"
-        variant="danger"
-      />
+        {/* Real Activity Feed from DB Notifications */}
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F3EEE7] border-b border-[#E7E1D8] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1F2937]">So‘nggi tizim hodisalari</h3>
+            <span className="text-xs text-[#667085]">{notifications.length} ta yozuv</span>
+          </div>
+
+          <div className="divide-y divide-[#E7E1D8]">
+            {notifications.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#667085]">
+                Bazadan so‘nggi faoliyat yozuvlari topilmadi.
+              </div>
+            ) : (
+              notifications.slice(0, 5).map((n) => (
+                <div key={n.id} className="px-5 py-3 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#1F2937]">{n.title}</p>
+                    <p className="text-xs text-[#667085] mt-0.5">{n.message}</p>
+                  </div>
+                  <span className="text-[11px] text-[#98A2B3] whitespace-nowrap">{n.time}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Deterministic Insights & Isolated AI Assistant */}
+      <div className="bg-white border border-[#E7E1D8] rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-[#E7E1D8]">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-[#F7E9ED] text-[#6F1028] flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#1F2937]">Tahliliy xulosa va AI yordamchi</h3>
+              <p className="text-[11px] text-[#667085]">
+                Faqat haqiqiy agregat ma’lumotlar asosida (server-side AI Edge Function orqali)
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <ul className="space-y-1.5 text-xs text-[#1F2937] list-disc pl-5">
+          {deterministicInsights.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+
+        <form onSubmit={handleAskAi} className="flex flex-col sm:flex-row gap-2 pt-2">
+          <input
+            type="text"
+            value={aiQuestion}
+            onChange={(e) => setAiQuestion(e.target.value)}
+            placeholder="Masalan: Joriy oy moliyaviy holatni qisqacha baholang..."
+            disabled={isAiLoading}
+            className="flex-1 h-10 px-3.5 rounded-xl border border-[#E7E1D8] bg-white text-xs text-[#1F2937] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#6F1028]"
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            isLoading={isAiLoading}
+            disabled={isAiLoading || !aiQuestion.trim()}
+            leftIcon={<Send className="w-3.5 h-3.5" />}
+          >
+            AI dan so‘rash
+          </Button>
+        </form>
+
+        {aiError && (
+          <div className="p-3 rounded-xl bg-[#F7F0E2] border border-[#E8D8B8] text-xs text-[#8A641C]">
+            {aiError}
+          </div>
+        )}
+        {aiAnswer && (
+          <div className="p-3.5 rounded-xl bg-[#F8F6F2] border border-[#E7E1D8] text-xs text-[#1F2937] whitespace-pre-line">
+            {aiAnswer}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

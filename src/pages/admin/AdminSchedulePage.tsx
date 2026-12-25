@@ -1,109 +1,212 @@
-import React, { useState, useMemo } from 'react';
-import { useCRM } from '../../context/CRMContext';
+import React, { useMemo, useState } from 'react';
 import {
-  Calendar as CalendarIcon,
-  Clock,
-  MapPin,
-  Users,
-  GraduationCap,
-  ChevronLeft,
-  ChevronRight,
-  Filter,
+  AlertTriangle,
   CalendarCheck,
-  Sparkles,
-  BookOpen,
+  Clock,
+  Edit2,
+  Filter,
+  MapPin,
+  RefreshCw,
+  Users,
 } from 'lucide-react';
+import { showToast } from '../../components/common/Toast';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
+import { useCRM } from '../../context/CRMContext';
+import {
+  DAY_LABELS_UZ,
+  DayKey,
+  detectScheduleConflicts,
+  parseScheduleDays,
+} from '../../lib/crmUtils';
+import { Group } from '../../types/crm';
 
-type ViewMode = 'week' | 'day' | 'month';
+type ViewMode = 'week' | 'day';
 
-interface ScheduleItem {
-  id: string;
-  groupName: string;
-  subject: string;
-  teacherName: string;
-  days: string[];
-  time: string;
-  room: string;
-  studentsCount: number;
-  color: string;
-}
-
-const WEEK_DAYS = [
-  { id: 'dush', label: 'Dushanba', short: 'Dush' },
-  { id: 'sesh', label: 'Seshanba', short: 'Sesh' },
-  { id: 'chor', label: 'Chorshanba', short: 'Chor' },
-  { id: 'pay', label: 'Payshanba', short: 'Pay' },
-  { id: 'juma', label: 'Juma', short: 'Juma' },
-  { id: 'shan', label: 'Shanba', short: 'Shan' },
-  { id: 'yak', label: 'Yakshanba', short: 'Yak' },
+const WEEK_DAYS: { id: DayKey; label: string }[] = [
+  { id: 'mon', label: 'Dushanba' },
+  { id: 'tue', label: 'Seshanba' },
+  { id: 'wed', label: 'Chorshanba' },
+  { id: 'thu', label: 'Payshanba' },
+  { id: 'fri', label: 'Juma' },
+  { id: 'sat', label: 'Shanba' },
+  { id: 'sun', label: 'Yakshanba' },
 ];
 
 export const AdminSchedulePage: React.FC = () => {
-  const { groups, teachers, setActivePage, setSelectedGroupId } = useCRM();
+  const {
+    groups,
+    teachers,
+    students,
+    isLoading,
+    refreshData,
+    updateGroup,
+    setActivePage,
+    setSelectedGroupId,
+  } = useCRM();
+
   const [viewMode, setViewMode] = useState<ViewMode>('week');
-  const [selectedDay, setSelectedDay] = useState('dush');
-  const [teacherFilter, setTeacherFilter] = useState('all');
+  const [selectedDay, setSelectedDay] = useState<DayKey>('mon');
+  const [teacherFilter, setTeacherFilter] = useState<string>('all');
 
-  // Concrete schedule for Lumos groups
-  const scheduleItems: ScheduleItem[] = useMemo(() => {
-    return [
-      {
-        id: 'SCH-01',
-        groupName: 'Matematika (Hadicha ustoz)',
-        subject: 'Matematika',
-        teacherName: 'Hadicha ustoz',
-        days: ['dush', 'chor', 'juma'],
-        time: '14:00 - 16:00',
-        room: '101-xona',
-        studentsCount: 11,
-        color: 'border-amber-400 bg-amber-500/10 text-amber-900 dark:text-amber-200',
-      },
-      {
-        id: 'SCH-02',
-        groupName: 'Ingliz tili (Hasanboy ustoz)',
-        subject: 'Ingliz tili',
-        teacherName: 'Hasanboy ustoz',
-        days: ['sesh', 'pay', 'shan'],
-        time: '15:30 - 17:30',
-        room: '102-xona',
-        studentsCount: 8,
-        color: 'border-[#F0D5DC] bg-[#FAF0F2] text-[#5A0B1C] dark:border-[#5A0B1C]/40 dark:bg-[#5A0B1C]/20 dark:text-[#D9A62E]',
-      },
-    ];
-  }, []);
+  const [editingGroup, setEditingGroup] = useState<Group | null>(null);
+  const [scheduleDaysInput, setScheduleDaysInput] = useState('');
+  const [scheduleTimeInput, setScheduleTimeInput] = useState('');
+  const [roomInput, setRoomInput] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
-  const filteredItems = useMemo(() => {
-    if (teacherFilter === 'all') return scheduleItems;
-    return scheduleItems.filter((item) =>
-      item.teacherName.toLowerCase().includes(teacherFilter.toLowerCase())
+  const studentCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    students.forEach((s) => {
+      if (s.groupId && (s.status === 'Active' || s.status === 'Trial')) {
+        map.set(s.groupId, (map.get(s.groupId) ?? 0) + 1);
+      }
+    });
+    return map;
+  }, [students]);
+
+  const activeGroups = useMemo(
+    () => groups.filter((g) => g.status !== 'Completed'),
+    [groups]
+  );
+
+  const filteredGroups = useMemo(() => {
+    if (teacherFilter === 'all') return activeGroups;
+    return activeGroups.filter((g) => g.teacherId === teacherFilter);
+  }, [activeGroups, teacherFilter]);
+
+  const conflicts = useMemo(() => detectScheduleConflicts(activeGroups), [activeGroups]);
+
+  const teacherOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    teachers.forEach((t) => map.set(t.id, t.fullName));
+    activeGroups.forEach((g) => {
+      if (g.teacherId && g.teacherName && !map.has(g.teacherId)) {
+        map.set(g.teacherId, g.teacherName);
+      }
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [teachers, activeGroups]);
+
+  const openScheduleEdit = (group: Group) => {
+    setEditingGroup(group);
+    setScheduleDaysInput(group.scheduleDays);
+    setScheduleTimeInput(group.scheduleTime);
+    setRoomInput(group.room);
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGroup || isSaving) return;
+    if (!scheduleDaysInput.trim() || !scheduleTimeInput.trim() || !roomInput.trim()) {
+      showToast({
+        type: 'warning',
+        title: 'Maydonlar to‘ldirilmagan',
+        message: 'Kunlar, vaqt va xonani kiriting.',
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await updateGroup(editingGroup.id, {
+        scheduleDays: scheduleDaysInput.trim(),
+        scheduleTime: scheduleTimeInput.trim(),
+        room: roomInput.trim(),
+      });
+      showToast({
+        type: 'success',
+        title: 'Jadval yangilandi',
+        message: `${editingGroup.name} dars jadvali saqlandi.`,
+      });
+      setEditingGroup(null);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Xatolik',
+        message: err instanceof Error ? err.message : 'Jadvalni saqlab bo‘lmadi.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const renderGroupCard = (group: Group) => {
+    const count = students.length > 0 ? studentCounts.get(group.id) ?? 0 : group.currentStudentsCount;
+    return (
+      <div
+        key={group.id}
+        className="p-3.5 rounded-xl bg-[#FCF8F5] border border-[#E7E1D8] hover:border-[#6F1028]/40 transition-colors space-y-2"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedGroupId(group.id);
+              setActivePage('groups');
+            }}
+            className="text-left min-w-0 cursor-pointer"
+          >
+            <p className="text-xs font-bold text-[#6F1028] truncate">{group.name}</p>
+            <p className="text-[11px] text-[#667085] truncate">{group.subject}</p>
+          </button>
+
+          <button
+            type="button"
+            title="Jadvalni tahrirlash"
+            onClick={() => openScheduleEdit(group)}
+            className="p-1 rounded-lg text-[#667085] hover:text-[#6F1028] hover:bg-[#F7E9ED] cursor-pointer"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <p className="text-xs font-semibold text-[#1F2937]">{group.teacherName}</p>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#667085]">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="w-3 h-3 text-[#C89B3C]" />
+            {group.scheduleTime}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="w-3 h-3" />
+            {group.room}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between pt-1 border-t border-[#E7E1D8] text-[11px]">
+          <span className="inline-flex items-center gap-1 text-[#667085]">
+            <Users className="w-3 h-3" />
+            {count} / {group.maxCapacity}
+          </span>
+          <Badge variant={group.status === 'Active' ? 'success' : 'gold'} size="sm">
+            {group.status === 'Active' ? 'Faol' : 'Qabul'}
+          </Badge>
+        </div>
+      </div>
     );
-  }, [scheduleItems, teacherFilter]);
+  };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Page Header */}
+    <div className="min-h-full bg-[#F8F6F2] text-[#1F2937] p-4 sm:p-6 lg:p-8 space-y-5">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Darslar
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Darslar va dars jadvalini boshqarish
+          <h1 className="text-2xl font-bold text-[#1F2937] tracking-tight">Dars jadvali</h1>
+          <p className="text-sm text-[#667085] mt-1">
+            Barcha faol guruhlarning haqiqiy haftalik jadvali va xona/ustoz nazorati
           </p>
         </div>
 
-        {/* View mode switcher */}
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold dark:border-slate-800 dark:bg-slate-900 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex rounded-xl border border-[#E7E1D8] bg-white p-1 text-xs font-semibold">
             <button
               type="button"
               onClick={() => setViewMode('week')}
-              className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                viewMode === 'week'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              className={`rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+                viewMode === 'week' ? 'bg-[#6F1028] text-white' : 'text-[#667085] hover:text-[#1F2937]'
               }`}
             >
               Haftalik
@@ -111,10 +214,8 @@ export const AdminSchedulePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('day')}
-              className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                viewMode === 'day'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              className={`rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+                viewMode === 'day' ? 'bg-[#6F1028] text-white' : 'text-[#667085] hover:text-[#1F2937]'
               }`}
             >
               Kunlik
@@ -122,149 +223,124 @@ export const AdminSchedulePage: React.FC = () => {
           </div>
 
           <Button
-            variant="secondary"
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshData()}
+            disabled={isLoading}
+            leftIcon={<RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
+          >
+            Yangilash
+          </Button>
+
+          <Button
+            variant="primary"
             size="sm"
             onClick={() => setActivePage('attendance')}
-            className="gap-1.5 font-bold cursor-pointer"
+            leftIcon={<CalendarCheck className="w-4 h-4" />}
           >
-            <CalendarCheck className="h-4 w-4 text-emerald-500" />
-            <span>Davomatga o‘tish</span>
+            Davomatga o‘tish
           </Button>
         </div>
       </div>
 
-      {/* Filter by Teacher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/70 shadow-xs">
+      {/* Real Conflict Detection Banner */}
+      {conflicts.length > 0 && (
+        <div className="bg-[#FDF2F2] border border-[#F5C6C2] rounded-2xl p-4 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#C0392B]">
+            <AlertTriangle className="w-4 h-4" />
+            <span>Jadvalda {conflicts.length} ta to‘qnashuv aniqlandi</span>
+          </div>
+          <ul className="space-y-1 text-xs text-[#9B2C21] pl-6 list-disc">
+            {conflicts.slice(0, 5).map((c, idx) => (
+              <li key={idx}>
+                <strong>{DAY_LABELS_UZ[c.day]}</strong> ({c.timeOverlap}) —{' '}
+                {c.type === 'room' ? `Xona «${c.resourceName}»` : `Ustoz «${c.resourceName}»`}:{' '}
+                <strong>{c.groupA.name}</strong> va <strong>{c.groupB.name}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Teacher Filter */}
+      <div className="bg-white border border-[#E7E1D8] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <Filter className="h-4 w-4 text-slate-400" />
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              O‘qituvchi bo‘yicha:
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTeacherFilter('all')}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
-                teacherFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
-              }`}
-            >
-              Barchasi
-            </button>
-            <button
-              type="button"
-              onClick={() => setTeacherFilter('Hadicha')}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
-                teacherFilter === 'Hadicha'
-                  ? 'bg-amber-500 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
-              }`}
-            >
-              Hadicha ustoz
-            </button>
-            <button
-              type="button"
-              onClick={() => setTeacherFilter('Hasanboy')}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
-                teacherFilter === 'Hasanboy'
-                  ? 'bg-[#5A0B1C] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
-              }`}
-            >
-              Hasanboy ustoz
-            </button>
-          </div>
+          <Filter className="w-4 h-4 text-[#667085]" />
+          <span className="text-xs font-semibold text-[#667085]">O‘qituvchi:</span>
+          <select
+            aria-label="O‘qituvchi bo‘yicha jadval"
+            value={teacherFilter}
+            onChange={(e) => setTeacherFilter(e.target.value)}
+            className="h-9 px-3 rounded-xl border border-[#E7E1D8] bg-white text-xs font-medium text-[#1F2937] focus:outline-none focus:border-[#6F1028]"
+          >
+            <option value="all">Barcha o‘qituvchilar ({activeGroups.length} guruh)</option>
+            {teacherOptions.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <span className="text-xs text-slate-400 font-medium">
-          Darslar davomiyligi: <strong>120 daqiqa (2 soat)</strong>
+        <span className="text-xs text-[#667085]">
+          Jami faol guruhlar: <strong className="text-[#1F2937]">{filteredGroups.length}</strong>
         </span>
       </div>
 
-      {/* WEEK VIEW */}
-      {viewMode === 'week' && (
+      {filteredGroups.length === 0 ? (
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#1F2937]">Faol dars jadvali topilmadi</p>
+          <p className="text-xs text-[#667085]">
+            Jadval ko‘rinishi uchun Guruhlar bo‘limida faol yoki qabul ochiq guruh yarating.
+          </p>
+          <Button variant="primary" size="sm" onClick={() => setActivePage('groups')}>
+            Guruhlar bo‘limiga o‘tish
+          </Button>
+        </div>
+      ) : viewMode === 'week' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           {WEEK_DAYS.slice(0, 6).map((day) => {
-            const dayItems = filteredItems.filter((item) => item.days.includes(day.id));
-
+            const dayGroups = filteredGroups.filter((g) =>
+              parseScheduleDays(g.scheduleDays).includes(day.id)
+            );
             return (
               <div
                 key={day.id}
-                className="rounded-2xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 flex flex-col overflow-hidden shadow-xs"
+                className="bg-white border border-[#E7E1D8] rounded-2xl overflow-hidden flex flex-col"
               >
-                {/* Day Header */}
-                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between">
-                  <span className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                <div className="px-4 py-3 bg-[#F3EEE7] border-b border-[#E7E1D8] flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#1F2937]">
                     {day.label}
                   </span>
-                  <span className="text-[10px] font-bold text-slate-400">
-                    {dayItems.length} ta dars
+                  <span className="text-[11px] font-semibold text-[#667085]">
+                    {dayGroups.length} ta
                   </span>
                 </div>
-
-                {/* Day Lessons */}
-                <div className="p-3 flex-1 space-y-3 min-h-[180px]">
-                  {dayItems.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-center p-4">
-                      <p className="text-[11px] text-slate-400 italic">
-                        Ushbu kunda dars rejalashtirilmagan
-                      </p>
-                    </div>
+                <div className="p-3 space-y-2.5 flex-1 min-h-[160px]">
+                  {dayGroups.length === 0 ? (
+                    <p className="text-[11px] text-[#98A2B3] italic text-center py-6">
+                      Dars belgilanmagan
+                    </p>
                   ) : (
-                    dayItems.map((lesson) => (
-                      <div
-                        key={lesson.id}
-                        className={`p-3.5 rounded-xl border ${lesson.color} space-y-2 transition-all hover:shadow-sm cursor-pointer`}
-                        onClick={() => {
-                          setSelectedGroupId('GRP-01');
-                          setActivePage('courses_groups');
-                        }}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black tracking-tight">
-                            {lesson.subject}
-                          </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/70 dark:bg-slate-800/80 border border-current">
-                            {lesson.room}
-                          </span>
-                        </div>
-
-                        <div className="text-[11px] font-bold flex items-center gap-1 text-slate-700 dark:text-slate-200">
-                          <Clock className="h-3 w-3 text-amber-500 shrink-0" />
-                          <span>{lesson.time}</span>
-                        </div>
-
-                        <div className="text-[11px] flex items-center justify-between pt-1 border-t border-black/5 dark:border-white/5 text-slate-600 dark:text-slate-300">
-                          <span>{lesson.teacherName}</span>
-                          <span className="font-bold">{lesson.studentsCount} o‘quvchi</span>
-                        </div>
-                      </div>
-                    ))
+                    dayGroups.map(renderGroupCard)
                   )}
                 </div>
               </div>
             );
           })}
         </div>
-      )}
-
-      {/* DAY VIEW */}
-      {viewMode === 'day' && (
+      ) : (
         <div className="space-y-4">
-          {/* Day selection pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {WEEK_DAYS.slice(0, 6).map((day) => (
+          <div className="flex flex-wrap gap-2">
+            {WEEK_DAYS.map((day) => (
               <button
                 key={day.id}
                 type="button"
                 onClick={() => setSelectedDay(day.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                   selectedDay === day.id
-                    ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-800'
+                    ? 'bg-[#6F1028] text-white border-[#6F1028]'
+                    : 'bg-white text-[#667085] border-[#E7E1D8] hover:text-[#1F2937]'
                 }`}
               >
                 {day.label}
@@ -272,61 +348,65 @@ export const AdminSchedulePage: React.FC = () => {
             ))}
           </div>
 
-          {/* Lessons on selected day */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredItems
-              .filter((item) => item.days.includes(selectedDay))
-              .map((lesson) => (
-                <div
-                  key={lesson.id}
-                  className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="h-12 w-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 font-bold">
-                        <BookOpen className="h-6 w-6" />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-black text-slate-900 dark:text-white">
-                          {lesson.groupName}
-                        </h3>
-                        <p className="text-xs text-slate-500">{lesson.teacherName}</p>
-                      </div>
-                    </div>
-                    <Badge variant="warning">{lesson.room}</Badge>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs">
-                    <div>
-                      <span className="text-slate-400 block text-[10px] font-bold uppercase">Vaqti</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{lesson.time}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block text-[10px] font-bold uppercase">O‘quvchilar</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{lesson.studentsCount} nafar</span>
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="w-full justify-center font-bold"
-                    onClick={() => setActivePage('attendance')}
-                  >
-                    Davomat qilish
-                  </Button>
-                </div>
-              ))}
-
-            {filteredItems.filter((item) => item.days.includes(selectedDay)).length === 0 && (
-              <div className="col-span-2 py-12 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800">
-                <p className="text-sm font-bold text-slate-500">
-                  Ushbu kunda rejalashtirilgan darslar mavjud emas
-                </p>
-              </div>
-            )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredGroups
+              .filter((g) => parseScheduleDays(g.scheduleDays).includes(selectedDay))
+              .map(renderGroupCard)}
           </div>
         </div>
+      )}
+
+      {/* Quick Schedule Edit Modal */}
+      {editingGroup && (
+        <Modal
+          isOpen
+          onClose={() => {
+            if (!isSaving) setEditingGroup(null);
+          }}
+          title={`${editingGroup.name} — jadvalni tahrirlash`}
+          subtitle="O‘zgarishlar guruhlar bazasiga saqlanadi"
+          maxWidth="md"
+        >
+          <form onSubmit={handleSaveSchedule} className="space-y-4">
+            <Input
+              label="Dars kunlari"
+              required
+              value={scheduleDaysInput}
+              onChange={(e) => setScheduleDaysInput(e.target.value)}
+              placeholder="Du / Chor / Jum"
+              disabled={isSaving}
+            />
+            <Input
+              label="Dars vaqti"
+              required
+              value={scheduleTimeInput}
+              onChange={(e) => setScheduleTimeInput(e.target.value)}
+              placeholder="14:00 - 15:30"
+              disabled={isSaving}
+            />
+            <Input
+              label="Xona"
+              required
+              value={roomInput}
+              onChange={(e) => setRoomInput(e.target.value)}
+              placeholder="101-xona"
+              disabled={isSaving}
+            />
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E7E1D8]">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSaving}
+                onClick={() => setEditingGroup(null)}
+              >
+                Bekor qilish
+              </Button>
+              <Button type="submit" variant="primary" isLoading={isSaving} disabled={isSaving}>
+                Saqlash
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

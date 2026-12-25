@@ -52,94 +52,7 @@ const C = {
   burgunudyLight: '#F7E9ED',
 };
 
-// ─── Extended mock data for richer display ────────────────────────────────────
-const EXTENDED_BRANCHES: Branch[] = [
-  {
-    id: 'BR-01',
-    name: 'Lumos Toshkent Markaziy',
-    city: 'Toshkent',
-    address: 'Chilonzor tumani, Bunyodkor shoh ko\'chasi 14',
-    phone: '+998 71 200 01 01',
-    managerName: 'Sardor Toshmatov',
-    studentCount: 312,
-    teacherCount: 14,
-    groupsCount: 22,
-    monthlyRevenue: 62400000,
-    status: 'Active',
-    createdAt: '2022-03-01',
-  },
-  {
-    id: 'BR-02',
-    name: 'Lumos Xiva Filiali',
-    city: 'Xiva',
-    address: 'Ichan qal\'a yo\'li 7, Xiva shahar',
-    phone: '+998 62 225 14 88',
-    managerName: 'Gulnora Mirzayeva',
-    studentCount: 187,
-    teacherCount: 8,
-    groupsCount: 13,
-    monthlyRevenue: 37400000,
-    status: 'Active',
-    createdAt: '2023-01-15',
-  },
-  {
-    id: 'BR-03',
-    name: 'Lumos Urganch Filiali',
-    city: 'Urganch',
-    address: 'Al-Xorazmiy ko\'chasi 22, Urganch',
-    phone: '+998 62 222 88 10',
-    managerName: 'Jasur Xolmatov',
-    studentCount: 204,
-    teacherCount: 9,
-    groupsCount: 15,
-    monthlyRevenue: 40800000,
-    status: 'Active',
-    createdAt: '2023-06-10',
-  },
-  {
-    id: 'BR-04',
-    name: 'Lumos Buxoro Filiali',
-    city: 'Buxoro',
-    address: 'Mustaqillik ko\'chasi 45, Buxoro',
-    phone: '+998 65 221 50 70',
-    managerName: 'Dilnoza Rahimova',
-    studentCount: 156,
-    teacherCount: 7,
-    groupsCount: 11,
-    monthlyRevenue: 31200000,
-    status: 'Active',
-    createdAt: '2023-09-01',
-  },
-  {
-    id: 'BR-05',
-    name: 'Lumos Samarqand Filiali',
-    city: 'Samarqand',
-    address: 'Registon ko\'chasi 3, Samarqand',
-    phone: '+998 66 234 12 34',
-    managerName: 'Timur Qodirov',
-    studentCount: 0,
-    teacherCount: 0,
-    groupsCount: 0,
-    monthlyRevenue: 0,
-    status: 'Planned',
-    createdAt: '2024-08-01',
-  },
-  {
-    id: 'BR-06',
-    name: 'Lumos Namangan Filiali',
-    city: 'Namangan',
-    address: 'Namangan ko\'chasi 18, Namangan',
-    phone: '+998 69 231 66 00',
-    managerName: 'Komil Usmonov',
-    studentCount: 0,
-    teacherCount: 0,
-    groupsCount: 0,
-    monthlyRevenue: 0,
-    status: 'Renovation',
-    createdAt: '2024-05-20',
-  },
-];
-
+// ─── Local fallback type imports only ────────────────────────────────────────
 const ROWS_PER_PAGE = 6;
 
 function formatRevenue(amount: number): string {
@@ -208,10 +121,7 @@ const BranchAvatar: React.FC<{ name: string }> = ({ name }) => {
 
 // ─── Main Page Component ───────────────────────────────────────────────────────
 export const AdminBranchesPage: React.FC = () => {
-  const { addBranch, updateBranch, deleteBranch } = useCRM();
-
-  // Use extended local data for rich display
-  const [branches, setBranches] = useState<Branch[]>(EXTENDED_BRANCHES);
+  const { branches, addBranch, updateBranch, deleteBranch } = useCRM();
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -289,7 +199,6 @@ export const AdminBranchesPage: React.FC = () => {
       status: formData.status,
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    setBranches(prev => [...prev, newBranch]);
     addBranch(newBranch);
     setIsAddModalOpen(false);
   };
@@ -305,14 +214,12 @@ export const AdminBranchesPage: React.FC = () => {
       managerName: formData.managerName.trim(),
       status: formData.status,
     };
-    setBranches(prev => prev.map(b => b.id === editingBranch.id ? { ...b, ...updated } : b));
     updateBranch(editingBranch.id, updated);
     setEditingBranch(null);
   };
 
   const handleConfirmDelete = () => {
     if (!deletingBranchId) return;
-    setBranches(prev => prev.filter(b => b.id !== deletingBranchId));
     deleteBranch(deletingBranchId);
     setDeletingBranchId(null);
   };
@@ -381,6 +288,17 @@ export const AdminBranchesPage: React.FC = () => {
           <Plus className="w-4 h-4" />
           Markaz qo'shish
         </button>
+      </div>
+
+      {/* ── Local Storage Honesty Banner ─────────────────────────────────── */}
+      <div
+        className="rounded-xl px-4 py-3 text-xs flex items-start gap-2.5"
+        style={{ background: C.goldBg, border: `1px solid #E8D8B8`, color: C.goldText }}
+      >
+        <Building2 className="w-4 h-4 shrink-0 mt-0.5" />
+        <span>
+          <strong>Eslatma:</strong> Filiallar ma’lumotlari hozircha brauzerning lokal xotirasida (`localStorage`) saqlanadi. Ko‘p filialli Supabase bazasiga o‘tish uchun `20260910000000_branches_roles_rls_upgrade.sql` migratsiyasini qo‘llash kerak.
+        </span>
       </div>
 
       {/* ── KPI Cards ─────────────────────────────────────────────────────── */}

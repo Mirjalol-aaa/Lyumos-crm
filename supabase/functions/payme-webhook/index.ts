@@ -1,5 +1,5 @@
 // Supabase Edge Function: payme-webhook
-// Implements full Payme JSON-RPC 2.0 Merchant API protocol with Basic Auth
+// Implements Payme JSON-RPC 2.0 Merchant API protocol with fail-closed Basic Auth
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.2';
@@ -8,34 +8,30 @@ const ERROR_INTERNAL = { code: -32400, message: 'Internal system error' };
 const ERROR_INSUFFICIENT_PRIVILEGE = { code: -32504, message: 'Insufficient privilege' };
 const ERROR_INVALID_AMOUNT = { code: -31001, message: 'Invalid amount' };
 const ERROR_TRANSACTION_NOT_FOUND = { code: -31003, message: 'Transaction not found' };
-const ERROR_CANT_CANCEL = { code: -31007, message: 'Cannot cancel finished transaction' };
 
 serve(async (req) => {
-  // 1. Check HTTP Basic Authentication
-  const authHeader = req.headers.get('Authorization') || '';
-  const secretKey = Deno.env.get('PAYME_SECRET_KEY') || 'TEST_SECRET_KEY';
-  const expectedAuth = `Basic ${btoa(`Paycom:${secretKey}`)}`;
+  const secretKey = Deno.env.get('PAYME_SECRET_KEY');
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-  if (Deno.env.get('PAYME_SECRET_KEY') && authHeader !== expectedAuth) {
-    return new Response(
-      JSON.stringify({ error: ERROR_INSUFFICIENT_PRIVILEGE, id: null }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+  if (!secretKey || !supabaseUrl || !serviceRoleKey) {
+    return jsonRpcError(null, ERROR_INTERNAL);
   }
 
-  const supabase = createClient(
-    Deno.env.get('SUPABASE_URL') ?? '',
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-  );
+  const authHeader = req.headers.get('Authorization') || '';
+  const expectedAuth = `Basic ${btoa(`Paycom:${secretKey}`)}`;
 
-  let body;
+  if (authHeader !== expectedAuth) {
+    return jsonRpcError(null, ERROR_INSUFFICIENT_PRIVILEGE);
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+  let body: any;
   try {
     body = await req.json();
   } catch {
-    return new Response(
-      JSON.stringify({ error: ERROR_INTERNAL, id: null }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonRpcError(null, ERROR_INTERNAL);
   }
 
   const { method, params, id } = body;
@@ -43,7 +39,7 @@ serve(async (req) => {
   try {
     switch (method) {
       case 'CheckPerformTransaction': {
-        const { amount, account } = params;
+        const { amount, account } = params || {};
         const txId = account?.transaction_id;
 
         if (!txId) {
@@ -60,8 +56,7 @@ serve(async (req) => {
           return jsonRpcError(id, ERROR_TRANSACTION_NOT_FOUND);
         }
 
-        // Validate amount in tiyin
-        if (Math.round(tx.amount * 100) !== amount) {
+        if (Math.round(Number(tx.amount) * 100) !== amount) {
           return jsonRpcError(id, ERROR_INVALID_AMOUNT);
         }
 
@@ -69,7 +64,7 @@ serve(async (req) => {
       }
 
       case 'CreateTransaction': {
-        const { id: paymeTxId, time, amount, account } = params;
+        const { id: paymeTxId, time, account } = params || {};
         const localTxId = account?.transaction_id;
 
         const { data: tx } = await supabase
@@ -82,7 +77,6 @@ serve(async (req) => {
           return jsonRpcError(id, ERROR_TRANSACTION_NOT_FOUND);
         }
 
-        // Update provider_transaction_id
         await supabase
           .from('payment_transactions')
           .update({
@@ -99,7 +93,7 @@ serve(async (req) => {
       }
 
       case 'PerformTransaction': {
-        const { id: paymeTxId } = params;
+        const { id: paymeTxId } = params || {};
 
         const { data: tx } = await supabase
           .from('payment_transactions')
@@ -112,15 +106,35 @@ serve(async (req) => {
         }
 
         const now = new Date();
+        const paidAtIso = now.toISOString();
 
-        // Mark as paid
         await supabase
           .from('payment_transactions')
           .update({
             status: 'paid',
-            paid_at: now.toISOString(),
+            paid_at: paidAtIso,
           })
           .eq('id', tx.id);
+
+        if (tx.student_id && tx.academic_month) {
+          await supabase
+            .from('payments')
+            .upsert(
+              {
+                code: `PAY-${tx.student_id}-${tx.academic_month}`,
+                student_id: tx.student_id,
+                month: tx.academic_month,
+                status: 'Paid',
+                amount_paid: tx.amount,
+                discount: 0,
+                payment_date: paidAtIso.split('T')[0],
+                method: 'Payme / Click',
+                receipt_no: `PAYME-${String(tx.id).slice(0, 8)}`,
+                notes: `Payme webhook verified (${paymeTxId})`,
+              },
+              { onConflict: 'student_id,month' }
+            );
+        }
 
         return jsonRpcSuccess(id, {
           transaction: tx.id,
@@ -130,7 +144,7 @@ serve(async (req) => {
       }
 
       case 'CancelTransaction': {
-        const { id: paymeTxId, reason } = params;
+        const { id: paymeTxId, reason } = params || {};
 
         const { data: tx } = await supabase
           .from('payment_transactions')
@@ -158,7 +172,7 @@ serve(async (req) => {
       }
 
       case 'CheckTransaction': {
-        const { id: paymeTxId } = params;
+        const { id: paymeTxId } = params || {};
 
         const { data: tx } = await supabase
           .from('payment_transactions')
@@ -186,7 +200,7 @@ serve(async (req) => {
         return jsonRpcError(id, { code: -32601, message: 'Method not found' });
     }
   } catch (err: any) {
-    return jsonRpcError(id, { code: -32400, message: err.message });
+    return jsonRpcError(id, { code: -32400, message: err?.message || 'Error' });
   }
 });
 

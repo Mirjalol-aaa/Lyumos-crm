@@ -119,43 +119,43 @@ export const ExpensesPage: React.FC = () => {
     );
 
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (
       !selectedExpenseToDelete
     ) {
       return;
     }
 
-
     const deletedTitle =
       selectedExpenseToDelete.title;
-
 
     const deletedAmount =
       selectedExpenseToDelete.amount;
 
+    try {
+      await deleteExpense(
+        selectedExpenseToDelete.id
+      );
 
-    deleteExpense(
-      selectedExpenseToDelete.id
-    );
+      setExpenseToDelete(null);
 
-
-    setExpenseToDelete(null);
-
-
-    showToast({
-      type: 'success',
-
-      title:
-        'Expense deleted successfully',
-
-      message:
-        `${deletedTitle} • ${formatMoney(
-          deletedAmount
-        )}`,
-
-      duration: 3000,
-    });
+      showToast({
+        type: 'success',
+        title: 'Xarajat o‘chirildi',
+        message: `${deletedTitle} • ${formatMoney(deletedAmount)}`,
+        duration: 3000,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Xarajat o‘chirilmadi',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Bazadan o‘chirishda xatolik yuz berdi.',
+        duration: 4000,
+      });
+    }
   };
 
 
@@ -212,7 +212,7 @@ export const ExpensesPage: React.FC = () => {
   };
 
 
-  const handleSaveEdit = (
+  const handleSaveEdit = async (
     event:
       React.FormEvent<HTMLFormElement>
   ) => {
@@ -249,13 +249,8 @@ export const ExpensesPage: React.FC = () => {
     ) {
       showToast({
         type: 'warning',
-
-        title:
-          'Complete required fields',
-
-        message:
-          'Please fill in all required expense information.',
-
+        title: 'Majburiy maydonlarni to‘ldiring',
+        message: 'Barcha zarur xarajat ma’lumotlarini kiriting.',
         duration: 3000,
       });
 
@@ -271,13 +266,8 @@ export const ExpensesPage: React.FC = () => {
     ) {
       showToast({
         type: 'error',
-
-        title:
-          'Invalid expense amount',
-
-        message:
-          'Expense amount must be greater than zero.',
-
+        title: 'Noto‘g‘ri summa',
+        message: 'Xarajat summasi noldan katta bo‘lishi kerak.',
         duration: 3000,
       });
 
@@ -293,50 +283,39 @@ export const ExpensesPage: React.FC = () => {
       cleanMethod as Expense['paymentMethod'];
 
 
-    updateExpense(
-      expenseToEdit.id,
-      {
-        title:
-          cleanTitle,
+    try {
+      await updateExpense(
+        expenseToEdit.id,
+        {
+          title: cleanTitle,
+          category: updatedCategory,
+          amount: numericAmount,
+          date: editForm.date,
+          paymentMethod: updatedPaymentMethod,
+          requestedBy: cleanRequestedBy,
+          notes: editForm.notes.trim() || undefined,
+        }
+      );
 
-        category:
-          updatedCategory,
+      showToast({
+        type: 'success',
+        title: 'Xarajat yangilandi',
+        message: `${cleanTitle} • ${formatMoney(numericAmount)}`,
+        duration: 3000,
+      });
 
-        amount:
-          numericAmount,
-
-        date:
-          editForm.date,
-
-        paymentMethod:
-          updatedPaymentMethod,
-
-        requestedBy:
-          cleanRequestedBy,
-
-        notes:
-          editForm.notes.trim() ||
-          undefined,
-      }
-    );
-
-
-    showToast({
-      type: 'success',
-
-      title:
-        'Expense updated successfully',
-
-      message:
-        `${cleanTitle} • ${formatMoney(
-          numericAmount
-        )}`,
-
-      duration: 3000,
-    });
-
-
-    handleCloseEdit();
+      handleCloseEdit();
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Xarajat yangilanmadi',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Saqlashda xatolik yuz berdi.',
+        duration: 4000,
+      });
+    }
   };
 
 

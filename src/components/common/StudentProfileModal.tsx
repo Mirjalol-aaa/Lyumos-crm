@@ -23,6 +23,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { formatSupabaseError } from '../../lib/crmUtils';
 
 type MainTab = 'profile' | 'payments';
 
@@ -75,6 +77,18 @@ export const StudentProfileModal: React.FC = () => {
     useState<MainTab>('profile');
 
   const [isEditing, setIsEditing] =
+    useState(false);
+
+  const [modalError, setModalError] =
+    useState<string | null>(null);
+
+  const [isSaving, setIsSaving] =
+    useState(false);
+
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] =
+    useState(false);
+
+  const [isDeleting, setIsDeleting] =
     useState(false);
 
   const [form, setForm] =
@@ -159,54 +173,81 @@ export const StudentProfileModal: React.FC = () => {
     });
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!form.fullName.trim()) {
-      alert('Student name is required');
+      setModalError('O‘quvchi F.I.O kiritilishi shart.');
       return;
     }
 
-    updateStudent(student.id, {
-      fullName: form.fullName.trim(),
-      birthDate: form.birthDate,
-      gender:
-        form.gender as Student['gender'],
-      phone: form.phone.trim(),
-      email: form.email.trim(),
-      parentName: form.parentName.trim(),
-      parentPhone:
-        form.parentPhone.trim(),
+    setIsSaving(true);
+    setModalError(null);
+    try {
+      await updateStudent(student.id, {
+        fullName: form.fullName.trim(),
+        birthDate: form.birthDate,
+        gender:
+          form.gender as Student['gender'],
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        parentName: form.parentName.trim(),
+        parentPhone:
+          form.parentPhone.trim(),
 
-      groupId: form.groupId,
+        groupId: form.groupId,
 
-      groupName:
-        selectedGroup?.name ??
-        student.groupName,
+        groupName:
+          selectedGroup?.name ??
+          student.groupName,
 
-      teacherId:
-        selectedGroup?.teacherId ??
-        student.teacherId,
+        teacherId:
+          selectedGroup?.teacherId ??
+          student.teacherId,
 
-      teacherName:
-        selectedTeacher?.fullName ??
-        selectedGroup?.teacherName ??
-        student.teacherName,
+        teacherName:
+          selectedTeacher?.fullName ??
+          selectedGroup?.teacherName ??
+          student.teacherName,
 
-      monthlyFee:
-        Number(form.monthlyFee),
+        monthlyFee:
+          Number(form.monthlyFee),
 
-      status:
-        form.status as Student['status'],
+        status:
+          form.status as Student['status'],
 
-      joinedDate: form.joinedDate,
+        joinedDate: form.joinedDate,
 
-      address:
-        form.address.trim() || undefined,
+        address:
+          form.address.trim() || undefined,
 
-      notes:
-        form.notes.trim() || undefined,
-    });
+        notes:
+          form.notes.trim() || undefined,
+      });
 
-    setIsEditing(false);
+      setIsEditing(false);
+    } catch (err) {
+      setModalError(
+        formatSupabaseError(err, 'O‘quvchi ma’lumotlarini saqlashda xatolik yuz berdi.').message
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    setIsDeleting(true);
+    setModalError(null);
+    try {
+      await deleteStudent(student.id);
+      setIsDeleteConfirmOpen(false);
+      setSelectedStudentId(null);
+    } catch (err) {
+      setModalError(
+        formatSupabaseError(err, 'O‘quvchini o‘chirishda xatolik yuz berdi.').message
+      );
+      setIsDeleteConfirmOpen(false);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const paymentBadge = (
@@ -470,17 +511,7 @@ export const StudentProfileModal: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => {
-                    if (
-                      confirm(
-                        `Haqiqatan ham ${student.fullName} o‘quvchisini o‘chirmoqchimisiz?`
-                      )
-                    ) {
-                      deleteStudent(
-                        student.id
-                      );
-                    }
-                  }}
+                  onClick={() => setIsDeleteConfirmOpen(true)}
                   className="
                     flex
                     cursor-pointer
@@ -502,6 +533,12 @@ export const StudentProfileModal: React.FC = () => {
               </div>
             )}
           </div>
+          {modalError && (
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs font-medium text-rose-200">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>{modalError}</span>
+            </div>
+          )}
         </div>
 
         {/* NAV */}
@@ -1190,6 +1227,7 @@ export const StudentProfileModal: React.FC = () => {
 
               <button
                 onClick={handleSave}
+                disabled={isSaving}
                 className="
                   flex
                   cursor-pointer
@@ -1203,15 +1241,28 @@ export const StudentProfileModal: React.FC = () => {
                   shadow-[#5A0B1C]/20
                   transition
                   hover:bg-[#450815]
+                  disabled:opacity-60
                 "
               >
                 <Save className="h-4 w-4" />
-                Save Changes
+                {isSaving ? 'Saqlanmoqda...' : 'Save Changes'}
               </button>
             </div>
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={isDeleteConfirmOpen}
+        onClose={() => setIsDeleteConfirmOpen(false)}
+        onConfirm={handleConfirmDelete}
+        title="O‘quvchini o‘chirish"
+        message={`Haqiqatan ham ${student.fullName} o‘quvchisini o‘chirmoqchimisiz?`}
+        confirmLabel="O‘chirish"
+        cancelLabel="Bekor qilish"
+        variant="danger"
+        isLoading={isDeleting}
+      />
     </div>
   );
 };

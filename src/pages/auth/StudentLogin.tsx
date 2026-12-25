@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLMS } from '../../context/LMSContext';
-import { InteractiveParticles } from '../../components/common/InteractiveParticles';
-import { Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, ArrowRight, ArrowLeft, GraduationCap, AlertCircle } from 'lucide-react';
 import lumosLogoMark from '../../assets/branding/lumos-logo-mark.png';
 
 interface StudentLoginProps {
@@ -9,23 +8,19 @@ interface StudentLoginProps {
   onBackToHome?: () => void;
 }
 
-export const StudentLogin: React.FC<StudentLoginProps> = ({ onSwitchToAdmin, onBackToHome }) => {
+export const StudentLogin: React.FC<StudentLoginProps> = ({
+  onSwitchToAdmin,
+  onBackToHome,
+}) => {
   const { loginWithCredentials } = useLMS();
-  const [studentIdInput, setStudentIdInput] = useState('');
+  const [studentEmailInput, setStudentEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    document.title = "LUMOS LMS - O‘quvchilar Portali";
-    document.documentElement.classList.add('dark');
-    return () => {
-      const saved = localStorage.getItem('lumos_theme') || 'dark';
-      if (saved !== 'dark') {
-        document.documentElement.classList.remove('dark');
-      }
-    };
+    document.title = 'LUMOS LMS — Talaba va Ota-ona portali';
   }, []);
 
   const handleBackToHome = () => {
@@ -37,215 +32,167 @@ export const StudentLogin: React.FC<StudentLoginProps> = ({ onSwitchToAdmin, onB
     }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
-    if (!studentIdInput.trim() || !passwordInput.trim()) {
-      setError('Iltimos, login va parolni kiriting.');
+    if (!studentEmailInput.trim() || !passwordInput.trim()) {
+      setError('Iltimos, email va parolni kiriting.');
       return;
     }
 
     setIsLoading(true);
-
-    setTimeout(() => {
-      const res = loginWithCredentials(studentIdInput, passwordInput, 'student');
+    try {
+      const res = await loginWithCredentials(studentEmailInput, passwordInput, 'student');
       if (!res.success) {
-        setError(res.message || 'Login yoki parol noto‘g‘ri kiritildi.');
-        setIsLoading(false);
-      } else {
-        setIsLoading(false);
-        window.location.hash = '#/student';
+        setError(res.message || 'Email yoki parol noto‘g‘ri.');
+        return;
       }
-    }, 200);
+
+      if (res.role === 'parent') {
+        window.location.hash = '#/parent';
+      } else {
+        window.location.hash = '#/student-portal';
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
-    <div className="dark min-h-screen w-full flex flex-col lg:flex-row bg-[#070C18] font-sans antialiased text-slate-100 selection:bg-amber-500 selection:text-white">
-      {/* LEFT COLUMN: Student 3D / Isometric Graphic Illustration */}
-      <div className="relative hidden lg:flex lg:w-1/2 min-h-screen bg-[#050811] items-center justify-center p-12 border-r border-slate-800/80 overflow-hidden">
-        {/* Interactive Antigravity Particles Effect */}
-        <InteractiveParticles className="opacity-60" particleCount={110} />
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#F8F6F2] font-sans antialiased text-[#1F2937] selection:bg-[#6F1028] selection:text-white">
+      {/* LEFT PANEL */}
+      <div className="hidden lg:flex lg:w-1/2 min-h-screen bg-[#4A0B1B] text-[#F7F0E2] flex-col justify-between p-12 relative overflow-hidden">
+        <div className="relative z-10 flex items-center gap-3">
+          <img
+            src={lumosLogoMark}
+            alt="LUMOS"
+            className="h-11 w-11 object-contain drop-shadow-[0_2px_10px_rgba(200,155,60,0.45)]"
+          />
+          <span className="text-2xl font-black tracking-wider text-[#C89B3C] font-serif">
+            LUMOS
+          </span>
+        </div>
 
-        <div className="relative z-10 max-w-md w-full flex flex-col items-center text-center space-y-6">
-          {/* Custom SVG / 3D Composition for Student Portal */}
-          <div className="relative w-80 h-80 flex items-center justify-center">
-            {/* Background floating circles & gears */}
-            <div className="absolute top-4 right-6 w-20 h-20 rounded-3xl bg-purple-900/40 rotate-12 flex items-center justify-center animate-pulse border border-purple-800/50">
-              <span className="text-2xl">⚙️</span>
-            </div>
-            <div className="absolute bottom-6 left-6 w-16 h-16 rounded-2xl bg-emerald-900/40 -rotate-12 flex items-center justify-center border border-emerald-800/50">
-              <span className="text-2xl">🔒</span>
-            </div>
-
-            {/* Central Student ID Card in 3D Isometric View */}
-            <div className="relative z-10 w-56 rounded-3xl bg-gradient-to-br from-amber-500 to-orange-500 p-5 text-white shadow-2xl shadow-orange-500/30 transform -rotate-3 hover:rotate-0 transition-transform duration-300">
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-[10px] font-black uppercase tracking-widest bg-black/30 px-2 py-0.5 rounded-full">
-                  Student ID
-                </span>
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-300 shadow-sm" />
-              </div>
-
-              {/* Avatar placeholder */}
-              <div className="flex flex-col items-center space-y-2 my-2">
-                <div className="w-14 h-14 rounded-full bg-white/20 p-1 flex items-center justify-center">
-                  <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-white font-black text-lg">
-                    👨‍🎓
-                  </div>
-                </div>
-                <div className="w-24 h-2.5 rounded-full bg-white/40" />
-                <div className="w-16 h-2 rounded-full bg-white/20" />
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-white/20 flex justify-between items-center text-[10px] font-bold">
-                <span>LUMOS O‘QUV MARKAZI</span>
-                <span>LEVEL 7</span>
-              </div>
-            </div>
-
-            {/* Floating Password Pill */}
-            <div className="absolute -top-2 left-2 z-20 rounded-2xl bg-emerald-950 px-4 py-2 text-xs font-black text-emerald-300 shadow-lg border border-emerald-700 flex items-center gap-1.5 -rotate-6">
-              <span>🔑</span>
-              <span>login: verified</span>
-            </div>
+        <div className="relative z-10 max-w-md space-y-5">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#6F1028] border border-[#C89B3C]/35 px-3.5 py-1.5 text-xs font-semibold text-[#F7F0E2]">
+            <GraduationCap className="w-4 h-4 text-[#C89B3C]" />
+            <span>Talaba va Ota-ona kabineti</span>
           </div>
+          <h1 className="text-3xl font-bold leading-snug text-white">
+            Darslar, uyga vazifalar, davomat va to‘lov holatini kuzatib boring
+          </h1>
+          <p className="text-sm text-[#F7F0E2]/80 leading-relaxed">
+            O‘quvchilar va ota-onalar uchun shaxsiy xavfsiz kabinet. Har bir foydalanuvchi faqat o‘ziga ruxsat etilgan ma’lumotlarni ko‘radi.
+          </p>
+        </div>
 
-          <div className="space-y-1">
-            <h3 className="text-xl font-black text-white">
-              Talabalar O‘quv Portali
-            </h3>
-            <p className="text-xs text-slate-400 max-w-xs font-medium">
-              Uyga vazifalar, 100 ballik natijalar, guruh reytingi va dars jadvallarini kuzatib boring.
-            </p>
-          </div>
+        <div className="relative z-10 text-xs text-[#F7F0E2]/60">
+          © {new Date().getFullYear()} LUMOS LMS
         </div>
       </div>
 
-      {/* RIGHT COLUMN: Clean Student Form */}
-      <div className="flex-1 flex flex-col justify-between p-4 sm:p-10 lg:p-16 max-w-lg mx-auto w-full bg-[#070C18]">
-        {/* Top Navigation Bar: Brand Logo acts as Home link */}
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
+      {/* RIGHT PANEL */}
+      <div className="flex-1 flex flex-col justify-between p-5 sm:p-10 lg:p-16 max-w-lg mx-auto w-full">
+        <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={handleBackToHome}
-            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer text-left group select-none min-w-0"
-            title="LUMOS Asosiy saytiga qaytish"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#667085] hover:text-[#6F1028] transition-colors cursor-pointer"
           >
-            <div className="flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-tr from-amber-500/20 via-yellow-500/10 to-amber-300/20 p-1.5 sm:p-2 border border-amber-400/40 shadow-md shadow-amber-500/10 group-hover:scale-105 transition-transform">
-              <img
-                src={lumosLogoMark}
-                alt="LUMOS Emblem"
-                className="h-full w-full object-contain filter drop-shadow-[0_2px_8px_rgba(217,166,46,0.35)]"
-              />
-            </div>
-            <div className="min-w-0">
-              <span className="text-lg sm:text-xl font-black tracking-tight text-white group-hover:text-amber-400 transition-colors font-sans block">
-                LUMOS
-              </span>
-              <span className="block text-[9px] sm:text-[11px] uppercase tracking-wider text-amber-400 font-extrabold truncate max-w-[130px] xs:max-w-none">
-                Talabalar Portali
-              </span>
-            </div>
+            <ArrowLeft className="w-4 h-4" />
+            Asosiy sahifaga qaytish
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onSwitchToAdmin}
-              className="text-[11px] sm:text-xs font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 sm:gap-1.5 cursor-pointer bg-amber-950/60 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border border-amber-800/80 hover:border-amber-700 transition-all shadow-xs"
-            >
-              <span>Admin Portali</span>
-              <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onSwitchToAdmin}
+            className="px-3 py-1.5 rounded-xl bg-white border border-[#E7E1D8] text-xs font-semibold text-[#6F1028] hover:bg-[#F7E9ED] transition-colors cursor-pointer"
+          >
+            Xodimlar kirishi
+          </button>
         </div>
 
-        {/* Center Form */}
-        <div className="my-auto py-6 sm:py-8 space-y-5 sm:space-y-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/80 text-[11px] font-bold text-slate-300 mb-3">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
-              <span>O‘quvchi Shaxsiy Kabineti</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-              Talaba Kabineti
-            </h1>
-            <p className="mt-2 text-xs sm:text-sm text-slate-400 font-medium">
-              O‘quvchi profilingizga kirish uchun login va parolni kiriting
-            </p>
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            {/* Student ID / Login Input */}
+        <div className="my-auto py-8">
+          <div className="bg-white border border-[#E7E1D8] rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
             <div>
-              <label className="text-xs font-bold text-slate-200 block mb-1.5">
-                <span className="text-rose-400 font-black">*</span> Login yoki Student ID
-              </label>
-              <input
-                type="text"
-                required
-                value={studentIdInput}
-                onChange={(e) => setStudentIdInput(e.target.value)}
-                placeholder="Student logini (masalan: mushtariy)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-3.5 text-sm text-white placeholder:text-slate-500 focus:bg-slate-900 focus:border-amber-500 focus:outline-none focus:ring-4 focus:ring-amber-500/20 font-medium transition-all shadow-xs"
-              />
+              <h2 className="text-2xl font-bold text-[#1F2937]">
+                Talaba / Ota-ona kirishi
+              </h2>
+              <p className="text-sm text-[#667085] mt-1">
+                Markaz tomonidan biriktirilgan email va parolingizni kiriting.
+              </p>
             </div>
 
-            {/* Password Input */}
-            <div>
-              <label className="text-xs font-bold text-slate-200 block mb-1.5">
-                <span className="text-rose-400 font-black">*</span> Parol
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="Parolingizni kiriting"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-3.5 pr-11 text-sm text-white placeholder:text-slate-500 focus:bg-slate-900 focus:border-amber-500 focus:outline-none focus:ring-4 focus:ring-amber-500/20 font-medium transition-all shadow-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors p-1 cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Error Message */}
             {error && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-rose-800 bg-rose-950/70 p-3.5 text-xs font-bold text-rose-200 shadow-sm animate-shake">
-                <span className="text-sm">⚠️</span>
-                <span className="leading-relaxed">{error}</span>
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#FDF2F2] border border-[#F5C6C2] text-xs text-[#C0392B]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
             )}
 
-            {/* Golden Amber Button */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 py-3.5 text-sm font-black tracking-tight transition-all duration-150 shadow-lg shadow-amber-500/25 active:scale-[0.99] disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2 mt-2"
-            >
-              {isLoading ? (
-                <span className="flex items-center gap-2">
-                  <span className="h-4 w-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                  <span>Tekshirilmoqda...</span>
-                </span>
-              ) : (
-                <span>Kirish</span>
-              )}
-            </button>
-          </form>
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#1F2937]">
+                  Email manzil
+                </label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={studentEmailInput}
+                  onChange={(e) => setStudentEmailInput(e.target.value)}
+                  placeholder="talaba@lumos.uz"
+                  disabled={isLoading}
+                  className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#E7E1D8] text-sm text-[#1F2937] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#6F1028] focus:ring-2 focus:ring-[#6F1028]/15"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#1F2937]">
+                  Parol
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    disabled={isLoading}
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-white border border-[#E7E1D8] text-sm text-[#1F2937] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#6F1028] focus:ring-2 focus:ring-[#6F1028]/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Parolni yashirish' : 'Parolni ko‘rsatish'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#1F2937] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-11 rounded-xl bg-[#6F1028] hover:bg-[#4A0B1B] disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>{isLoading ? 'Tekshirilmoqda…' : 'Kabinetga kirish'}</span>
+                {!isLoading && <ArrowRight className="w-4 h-4" />}
+              </button>
+            </form>
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="text-center text-xs text-slate-500 font-medium">
-          <p>© {new Date().getFullYear()} LUMOS LMS • O‘quvchilar Portali</p>
-        </div>
+        <p className="text-center text-xs text-[#98A2B3]">
+          Kirish ma’lumotlarini olish uchun markaz administratoriga murojaat qiling.
+        </p>
       </div>
     </div>
   );

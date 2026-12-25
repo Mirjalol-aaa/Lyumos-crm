@@ -20,6 +20,9 @@ import { INITIAL_BRANCHES } from '../../data/branchesData';
 import { fireCelebrationConfetti } from '../../services/paymentGatewayService';
 import { sendTelegramMessage, formatLeadApplicationMessage } from '../../services/telegramService';
 import { sendEskizSms } from '../../services/eskizSmsService';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { cleanUzbekPhone, formatSupabaseError } from '../../lib/crmUtils';
+import { showToast } from '../common/Toast';
 
 interface DiagnosticTestModalProps {
   isOpen: boolean;
@@ -306,7 +309,7 @@ export const DiagnosticTestModal: React.FC<DiagnosticTestModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { settings, addStudent } = useCRM();
+  const { settings } = useCRM();
   const { language } = useI18n();
   const t = DIAGNOSTIC_I18N[language] || DIAGNOSTIC_I18N.uz;
 
@@ -415,39 +418,39 @@ export const DiagnosticTestModal: React.FC<DiagnosticTestModalProps> = ({
     setPhone(formatted);
   };
 
-  const handleSubmitApplication = (e: React.FormEvent) => {
+  const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || phone.length < 18) return;
+    if (!fullName.trim() || phone.length < 18 || isSubmitting) return;
 
     setIsSubmitting(true);
     const rec = getRecommendation();
 
     try {
-      // 1. Add student to CRM database
-      addStudent({
-        fullName: fullName.trim(),
-        avatar: '',
-        birthDate: '2008-01-01',
-        gender: 'Male',
-        phone: phone.trim(),
-        email: `${fullName.toLowerCase().replace(/\s+/g, '.')}@lumos.uz`,
-        parentName: fullName.trim(),
-        parentPhone: phone.trim(),
-        groupId: rec.group,
-        groupName: rec.course,
-        teacherId: rec.group === 'GRP-01' ? 'TCH-01' : 'TCH-02',
-        teacherName: rec.teacher,
-        monthlyFee: 250000,
-        status: 'Active',
-        joinedDate: new Date().toISOString().split('T')[0],
-        notes: `Diagnostik test: ${selectedTrack.toUpperCase()} (${calculateScore()}/3). Daraja: ${rec.level}. Filial: ${selectedBranch}. Vaqt: ${preferredTime}`,
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Server ulanishi sozlanmagan. Iltimos, markaz bilan bog‘laning.');
+      }
+
+      const normalizedPhone = cleanUzbekPhone(phone);
+
+      // 1. Save diagnostic lead into applications table
+      const { error } = await supabase.from('applications').insert({
+        full_name: fullName.trim(),
+        phone: normalizedPhone,
+        course: `${rec.course} (${rec.level})`,
+        status: 'Yangi',
+        source: 'diagnostic_test',
+        notes: `Diagnostik test: ${selectedTrack.toUpperCase()} (${calculateScore()}/3). Filial: ${selectedBranch}. Vaqt: ${preferredTime}`,
       });
+
+      if (error) {
+        throw formatSupabaseError(error, 'Arizani bazaga saqlab bo‘lmadi.');
+      }
 
       // 2. Telegram Lead Notification
       if (settings.telegramBotToken && settings.telegramChatId) {
         const leadText = formatLeadApplicationMessage({
           fullName: fullName.trim(),
-          phone: phone.trim(),
+          phone: normalizedPhone,
           subject: `${rec.course} [Test: ${calculateScore()}/3]`,
           source: `LUMOS Diagnostik Test (${selectedBranch})`,
           centerName: settings.centerName,
@@ -460,7 +463,7 @@ export const DiagnosticTestModal: React.FC<DiagnosticTestModalProps> = ({
       // 3. Eskiz SMS
       if (settings.eskizToken || settings.eskizEmail) {
         sendEskizSms({
-          phone: phone.trim(),
+          phone: normalizedPhone,
           message: `${settings.centerName}: Hurmatli ${fullName.trim()}! Sizning diagnostik test natijangiz qabul qilindi (${rec.level}). Mutaxassis tez orada siz bilan bog'lanadi. Tel: ${settings.phone}`,
           token: settings.eskizToken,
           email: settings.eskizEmail,
@@ -472,7 +475,11 @@ export const DiagnosticTestModal: React.FC<DiagnosticTestModalProps> = ({
       fireCelebrationConfetti();
       setStep(4);
     } catch (err) {
-      console.error('Diagnostic submission error:', err);
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Arizani yuborishda xatolik yuz berdi.';
+      showToast({ type: 'error', title: 'Ariza saqlanmadi', message: msg });
     } finally {
       setIsSubmitting(false);
     }

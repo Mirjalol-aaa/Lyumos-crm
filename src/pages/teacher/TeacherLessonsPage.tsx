@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import { Lesson } from '../../types/lms';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { showToast } from '../../components/common/Toast';
 import {
   Video,
   Plus,
@@ -33,6 +35,8 @@ export const TeacherLessonsPage: React.FC = () => {
   const [materialsUrl, setMaterialsUrl] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingLesson, setDeletingLesson] = useState<Lesson | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const currentGroup = groups.find(g => g.id === selectedGroupId);
   const filteredLessons = lessons.filter(l => l.groupId === selectedGroupId);
@@ -46,7 +50,7 @@ export const TeacherLessonsPage: React.FC = () => {
       await addLesson({
         groupId: selectedGroupId,
         groupName: currentGroup?.name,
-        teacherId: currentTeacher?.id || 'TCH-101',
+        teacherId: currentTeacher?.id || '',
         teacherName: currentTeacher?.fullName,
         lessonNumber: filteredLessons.length + 1,
         title: title.trim(),
@@ -56,11 +60,22 @@ export const TeacherLessonsPage: React.FC = () => {
         date,
       });
 
+      showToast({
+        type: 'success',
+        title: 'Dars qo‘shildi',
+        message: `${title.trim()} darsi bazaga saqlandi.`,
+      });
       setTitle('');
       setDescription('');
       setVideoUrl('');
       setMaterialsUrl('');
       setIsAddModalOpen(false);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Dars saqlanmadi',
+        message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -208,12 +223,8 @@ export const TeacherLessonsPage: React.FC = () => {
               <div className="flex shrink-0 items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 md:border-t-0 md:pt-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`"${lesson.title}" darsini o‘chirishni xohlaysizmi?`)) {
-                      deleteLesson(lesson.id);
-                    }
-                  }}
-                  className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                  onClick={() => setDeletingLesson(lesson)}
+                  className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 cursor-pointer"
                   title="Darsni o‘chirish"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -223,6 +234,44 @@ export const TeacherLessonsPage: React.FC = () => {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(deletingLesson)}
+        onClose={() => {
+          if (!isDeleting) setDeletingLesson(null);
+        }}
+        onConfirm={async () => {
+          if (!deletingLesson || isDeleting) return;
+          setIsDeleting(true);
+          try {
+            await deleteLesson(deletingLesson.id);
+            showToast({
+              type: 'success',
+              title: 'Dars o‘chirildi',
+              message: `${deletingLesson.title} bazadan o‘chirildi.`,
+            });
+            setDeletingLesson(null);
+          } catch (err) {
+            showToast({
+              type: 'error',
+              title: 'O‘chirib bo‘lmadi',
+              message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+            });
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+        variant="danger"
+        isLoading={isDeleting}
+        title="Darsni o‘chirish"
+        confirmLabel="Ha, o‘chirish"
+        cancelLabel="Bekor qilish"
+        message={
+          deletingLesson
+            ? `«${deletingLesson.title}» darsini o‘chirishni tasdiqlaysizmi?`
+            : ''
+        }
+      />
 
       {/* Add Lesson Modal */}
       {isAddModalOpen && (

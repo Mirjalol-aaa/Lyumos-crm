@@ -135,7 +135,12 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {/* SA Avatar Circle */}
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#6F1028] text-xs font-bold text-white shadow-xs">
-                SA
+                {(currentUser?.name || 'Admin')
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join('')
+                  .toUpperCase() || 'A'}
               </div>
 
               {/* User text */}

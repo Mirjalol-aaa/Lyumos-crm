@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'teacher' | 'student';
+export type UserRole = 'admin' | 'teacher' | 'student' | 'parent';
 
 export interface UserProfile {
   id: string;
@@ -7,8 +7,10 @@ export interface UserProfile {
   avatar?: string;
   email: string;
   phone?: string;
-  teacherId?: string; // TCH-101 or UUID
-  studentId?: string; // STU-1001 or UUID
+  teacherId?: string;
+  studentId?: string;
+  studentIds?: string[];
+  branchId?: string;
 }
 
 export interface Lesson {
@@ -21,8 +23,8 @@ export interface Lesson {
   lessonNumber: number;
   title: string;
   description?: string;
-  videoUrl?: string; // YouTube / Vimeo / Direct video link
-  materialsUrl?: string; // PDF, Slides or cloud link
+  videoUrl?: string;
+  materialsUrl?: string;
   date: string;
   createdAt?: string;
 }
@@ -37,7 +39,7 @@ export interface HomeworkTask {
   teacherId: string;
   title: string;
   description: string;
-  maxScore: number; // usually 100
+  maxScore: number;
   deadline?: string;
   attachmentUrl?: string;
   createdAt?: string;
@@ -57,8 +59,8 @@ export interface HomeworkSubmission {
   groupName?: string;
   submissionText?: string;
   attachmentUrl?: string;
-  score?: number | null; // 0 to 100
-  teacherFeedback?: string; // Ustoz izohi
+  score?: number | null;
+  teacherFeedback?: string;
   status: SubmissionStatus;
   submittedAt: string;
   gradedAt?: string;
@@ -73,8 +75,8 @@ export interface StudentLeaderboardItem {
   groupName: string;
   totalSubmissions: number;
   gradedSubmissions: number;
-  averageScore: number; // 0 - 100
-  attendanceRate: number; // 0 - 100%
-  totalPoints: number; // overall composite score
+  averageScore: number;
+  attendanceRate: number;
+  totalPoints: number;
   rank: number;
 }

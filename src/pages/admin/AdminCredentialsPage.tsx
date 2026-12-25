@@ -307,7 +307,7 @@ export const AdminCredentialsPage: React.FC = () => {
             Adminlar
           </h1>
           <p className="text-xs sm:text-sm text-[#667085] mt-1">
-            Markaz administratorlarini boshqarish
+            Markaz administratorlarini boshqarish (mahalliy reestr; tizimga kirish Supabase Auth + `profiles` orqali boshqariladi)
           </p>
         </div>
 

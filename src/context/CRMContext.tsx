@@ -26,15 +26,7 @@ import { INITIAL_ADMINS } from '../data/adminsData';
 
 import { isSupabaseConfigured } from '../lib/supabase';
 import { migrateSeedDataIfNeeded } from '../services/migrationService';
-import {
-  INITIAL_TEACHERS,
-  INITIAL_GROUPS,
-  generateInitialStudents,
-  INITIAL_EXPENSES,
-  initialSettings,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_CALENDAR_EVENTS,
-} from '../data/initialData';
+import { initialSettings } from '../data/initialData';
 
 import {
   fetchAllCrmData,
@@ -77,8 +69,13 @@ import {
 
 import {
   enrichGroupsWithCounts,
-  enrichTeachersWithCounts,
 } from '../lib/adapters';
+
+import {
+  calculateFinancialSummary,
+  checkGroupCapacity,
+  formatSupabaseError,
+} from '../lib/crmUtils';
 
 import {
   getCurrentAcademicMonth,
@@ -103,6 +100,7 @@ interface CRMContextType {
   isLoading: boolean;
   isInitialized: boolean;
   error: string | null;
+  clearError: () => void;
 
   refreshData: () => Promise<void>;
 
@@ -110,7 +108,7 @@ interface CRMContextType {
 
   updateSettings: (
     newSettings: Partial<CenterSettings>
-  ) => void;
+  ) => Promise<void>;
 
   students: Student[];
   teachers: Teacher[];
@@ -127,7 +125,7 @@ interface CRMContextType {
 
   addStudent: (
     student: Omit<Student, 'id' | 'payments'>
-  ) => void;
+  ) => Promise<void>;
 
   addStudentsBulk: (
     students: Omit<Student, 'id' | 'payments'>[]
@@ -136,11 +134,11 @@ interface CRMContextType {
   updateStudent: (
     id: string,
     updated: Partial<Student>
-  ) => void;
+  ) => Promise<void>;
 
   deleteStudent: (
     id: string
-  ) => void;
+  ) => Promise<void>;
 
 
   // PAYMENTS
@@ -152,7 +150,7 @@ interface CRMContextType {
     discount?: number;
     method: PaymentMethod;
     notes?: string;
-  }) => void;
+  }) => Promise<void>;
 
 
   // TEACHERS
@@ -162,16 +160,16 @@ interface CRMContextType {
       Teacher,
       'id' | 'groupsCount' | 'studentsCount' | 'rating'
     >
-  ) => void;
+  ) => Promise<void>;
 
   updateTeacher: (
     id: string,
     updated: Partial<Teacher>
-  ) => void;
+  ) => Promise<void>;
 
   deleteTeacher: (
     id: string
-  ) => void;
+  ) => Promise<void>;
 
 
   // GROUPS
@@ -181,48 +179,48 @@ interface CRMContextType {
       Group,
       'id' | 'currentStudentsCount'
     >
-  ) => void;
+  ) => Promise<void>;
 
   updateGroup: (
     id: string,
     updated: Partial<Group>
-  ) => void;
+  ) => Promise<void>;
 
   deleteGroup: (
     id: string
-  ) => void;
+  ) => Promise<void>;
 
 
   // EXPENSES
 
   addExpense: (
     expense: Omit<Expense, 'id'>
-  ) => void;
+  ) => Promise<void>;
 
   updateExpense: (
     id: string,
     updated: Partial<Expense>
-  ) => void;
+  ) => Promise<void>;
 
   deleteExpense: (
     id: string
-  ) => void;
+  ) => Promise<void>;
 
 
   // ATTENDANCE
 
   saveAttendance: (
     records: Omit<AttendanceRecord, 'id'>[]
-  ) => void;
+  ) => Promise<void>;
 
 
   // NOTIFICATIONS
 
   markNotificationRead: (
     id: string
-  ) => void;
+  ) => Promise<void>;
 
-  clearAllNotifications: () => void;
+  clearAllNotifications: () => Promise<void>;
 
 
   // SELECTED ITEMS
@@ -825,41 +823,44 @@ export const CRMProvider: React.FC<{
       setIsLoading(true);
       setError(null);
 
-      const loadLocalFallback = () => {
-        setStudents(generateInitialStudents());
-        setTeachers(INITIAL_TEACHERS);
-        setGroups(INITIAL_GROUPS);
-        setExpenses(INITIAL_EXPENSES);
-        setSettings(initialSettings);
-        setNotifications(INITIAL_NOTIFICATIONS);
-        setCalendarEvents(INITIAL_CALENDAR_EVENTS);
-        setAttendanceRecords([]);
-        setIsInitialized(true);
-      };
-
       if (!isSupabaseConfigured) {
-        loadLocalFallback();
+        setStudents([]);
+        setTeachers([]);
+        setGroups([]);
+        setExpenses([]);
+        setNotifications([]);
+        setCalendarEvents([]);
+        setAttendanceRecords([]);
+        setError('Supabase ulanmagan. Haqiqiy ma’lumotlarni yuklash uchun ulanish sozlamalarini tekshiring.');
+        setIsInitialized(true);
         setIsLoading(false);
         return;
       }
 
       try {
-        await migrateSeedDataIfNeeded();
+        if (import.meta.env.VITE_ENABLE_DEMO_SEED === 'true') {
+          try {
+            await migrateSeedDataIfNeeded();
+          } catch (seedErr) {
+            console.warn('[CRM Sync] Seed check skipped:', seedErr);
+          }
+        }
 
         const data =
           await fetchAllCrmData();
 
-        if (data && data.teachers && data.teachers.length > 0) {
+        if (data) {
           applyCrmData(data);
-        } else {
-          loadLocalFallback();
         }
-
-        setIsInitialized(true);
       } catch (err) {
-        console.warn('[CRM Sync] Supabase sync warning, falling back to local dataset:', err);
-        loadLocalFallback();
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Ma’lumotlarni bazadan yuklashda xatolik yuz berdi.';
+        console.error('[CRM Sync] Failed to fetch CRM data:', err);
+        setError(message);
       } finally {
+        setIsInitialized(true);
         setIsLoading(false);
       }
 
@@ -879,17 +880,18 @@ export const CRMProvider: React.FC<{
   // ERROR HANDLER
   // ───────────────────────────────────────────────────────────────────────────
 
-  const handleAsyncError = (
-    err: unknown,
-    rollback?: () => void
-  ) => {
-    rollback?.();
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
 
-    setError(
-      err instanceof Error
-        ? err.message
-        : 'Operation failed'
-    );
+  const ensureSupabaseReady = (actionLabel: string) => {
+    if (!isSupabaseConfigured) {
+      const err = new Error(
+        `Supabase ulanmagan. ${actionLabel} uchun ulanish sozlamalarini tekshiring.`
+      );
+      setError(err.message);
+      throw err;
+    }
   };
 
 
@@ -897,12 +899,10 @@ export const CRMProvider: React.FC<{
   // SETTINGS
   // ───────────────────────────────────────────────────────────────────────────
 
-  const updateSettings = (
-    newSettings:
-      Partial<CenterSettings>
-  ) => {
-
-    const merged = {
+  const updateSettings = async (
+    newSettings: Partial<CenterSettings>
+  ): Promise<void> => {
+    const merged: CenterSettings = {
       ...settings,
       ...newSettings,
     };
@@ -912,7 +912,7 @@ export const CRMProvider: React.FC<{
       try {
         localStorage.setItem('lumos_theme', nextTheme);
       } catch {
-        // LocalStorage fallback
+        // Ignore storage errors
       }
 
       document.documentElement.classList.add('theme-transitioning');
@@ -936,12 +936,17 @@ export const CRMProvider: React.FC<{
       }, 500);
     }
 
-    setSettings(merged);
+    ensureSupabaseReady('Sozlamalarni saqlash');
 
-    upsertSettings(merged)
-      .catch(err => {
-        console.warn('[Supabase Settings Sync Warning]:', err);
-      });
+    try {
+      setError(null);
+      await upsertSettings(merged);
+      setSettings(merged);
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Sozlamalarni bazaga saqlashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -949,120 +954,58 @@ export const CRMProvider: React.FC<{
   // STUDENT CREATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const addStudent = (
-    newStudentData:
-      Omit<
-        Student,
-        'id' | 'payments'
-      >
-  ) => {
+  const addStudent = async (
+    newStudentData: Omit<Student, 'id' | 'payments'>
+  ): Promise<void> => {
+    ensureSupabaseReady('O‘quvchi qo‘shish');
 
-    const newId =
-      nextStudentId(students);
+    if (newStudentData.groupId && (newStudentData.status === 'Active' || newStudentData.status === 'Trial')) {
+      const targetGroup = groups.find((g) => g.id === newStudentData.groupId);
+      const capCheck = checkGroupCapacity(targetGroup, students, 1);
+      if (targetGroup && !capCheck.ok) {
+        const capErr = new Error(capCheck.message || 'Guruh sig‘imi to‘lgan.');
+        setError(capErr.message);
+        throw capErr;
+      }
+    }
 
-
-    const initialPayments =
-      buildInitialPayments();
-
-
-    const newStudent:
-      Student = {
-
+    const newId = nextStudentId(students);
+    const initialPayments = buildInitialPayments();
+    const newStudent: Student = {
       ...newStudentData,
-
       id: newId,
-
-      payments:
-        initialPayments,
+      payments: initialPayments,
     };
 
+    try {
+      setError(null);
+      await insertStudent(newStudent, initialPayments);
 
-    setStudents(prev => [
-      newStudent,
-      ...prev,
-    ]);
+      if (newStudent.groupId) {
+        await updateGroupStudentCount(newStudent.groupId, 1).catch((cntErr) => {
+          console.warn('[CRM Student] Group count update warning:', cntErr);
+        });
+      }
 
+      const nextStudents = [newStudent, ...students];
+      setStudents(nextStudents);
+      setGroups((prev) => enrichGroupsWithCounts(prev, nextStudents));
 
-    setGroups(prev =>
-      enrichGroupsWithCounts(
-
-        prev.map(group =>
-          group.id ===
-          newStudent.groupId
-
-            ? {
-                ...group,
-
-                currentStudentsCount:
-                  group.currentStudentsCount + 1,
-              }
-
-            : group
-        ),
-
-        [
-          newStudent,
-          ...students,
-        ]
-      )
-    );
-
-
-    const newNotif:
-      NotificationItem = {
-
-      id:
-        `NOTIF-${Date.now()}`,
-
-      title:
-        'New Student Enrolled',
-
-      message:
-        `${newStudent.fullName} joined ${newStudent.groupName}.`,
-
-      time:
-        'Just now',
-
-      type:
-        'student',
-
-      read:
-        false,
-    };
-
-
-    setNotifications(
-      prev => [
-        newNotif,
-        ...prev,
-      ]
-    );
-
-
-    insertStudent(
-      newStudent,
-      initialPayments
-    )
-
-      .then(() =>
-        updateGroupStudentCount(
-          newStudent.groupId,
-          1
-        )
-      )
-
-      .then(() =>
-        insertNotification(
-          newNotif
-        )
-      )
-
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () => refreshData()
-        )
-      );
+      const newNotif: NotificationItem = {
+        id: `NOTIF-${Date.now()}`,
+        title: 'Yangi o‘quvchi qo‘shildi',
+        message: `${newStudent.fullName} — ${newStudent.groupName || 'guruhga'} biriktirildi.`,
+        time: 'Hozirgina',
+        type: 'student',
+        read: false,
+      };
+      setNotifications((prev) => [newNotif, ...prev]);
+      void insertNotification(newNotif).catch(() => {});
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘quvchini saqlashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
   const addStudentsBulk = async (
@@ -1072,72 +1015,95 @@ export const CRMProvider: React.FC<{
       return [];
     }
 
+    ensureSupabaseReady('O‘quvchilarni import qilish');
+
+    // Capacity pre-check per target group
+    const incomingCounts = new Map<string, number>();
+    for (const data of newStudentsData) {
+      if (data.groupId && (data.status === 'Active' || data.status === 'Trial')) {
+        incomingCounts.set(data.groupId, (incomingCounts.get(data.groupId) ?? 0) + 1);
+      }
+    }
+    for (const [groupId, addQty] of incomingCounts.entries()) {
+      const targetGroup = groups.find((g) => g.id === groupId);
+      if (targetGroup) {
+        const capCheck = checkGroupCapacity(targetGroup, students, addQty);
+        if (!capCheck.ok) {
+          const capErr = new Error(capCheck.message || 'Guruh sig‘imi yetarli emas.');
+          setError(capErr.message);
+          throw capErr;
+        }
+      }
+    }
+
     const initialPayments = buildInitialPayments();
     const createdStudents: Student[] = [];
 
     const existingNums = students
-      .map(student =>
-        parseInt(
-          student.id.replace('STU-', ''),
-          10
-        )
-      )
-      .filter(number => !Number.isNaN(number));
+      .map((student) => parseInt(student.id.replace('STU-', ''), 10))
+      .filter((number) => !Number.isNaN(number));
 
     let maxId = existingNums.length > 0 ? Math.max(...existingNums) : 1000;
 
     for (const data of newStudentsData) {
       maxId += 1;
-      const newId = `STU-${maxId}`;
-      const student: Student = {
+      createdStudents.push({
         ...data,
-        id: newId,
+        id: `STU-${maxId}`,
         payments: initialPayments,
-      };
-      createdStudents.push(student);
+      });
     }
 
-    setStudents(prev => [...createdStudents, ...prev]);
+    const succeeded: Student[] = [];
+    const failedErrors: string[] = [];
 
-    const groupCountDeltas: Record<string, number> = {};
-    createdStudents.forEach(s => {
-      groupCountDeltas[s.groupId] = (groupCountDeltas[s.groupId] || 0) + 1;
-    });
+    for (const student of createdStudents) {
+      try {
+        await insertStudent(student, initialPayments);
+        succeeded.push(student);
+      } catch (err) {
+        const msg = formatSupabaseError(err, 'Saqlash xatosi').message;
+        failedErrors.push(`${student.fullName}: ${msg}`);
+      }
+    }
 
-    setGroups(prev =>
-      enrichGroupsWithCounts(
-        prev.map(group => ({
-          ...group,
-          currentStudentsCount:
-            group.currentStudentsCount + (groupCountDeltas[group.id] || 0),
-        })),
-        [...createdStudents, ...students]
-      )
-    );
+    if (succeeded.length > 0) {
+      const nextStudents = [...succeeded, ...students];
+      setStudents(nextStudents);
+      setGroups((prev) => enrichGroupsWithCounts(prev, nextStudents));
 
-    const newNotif: NotificationItem = {
-      id: `NOTIF-${Date.now()}`,
-      title: 'Excel orqali o‘quvchilar yuklandi',
-      message: `${createdStudents.length} nafar yangi o‘quvchi ro‘yxatga kiritildi.`,
-      time: 'Hozirgina',
-      type: 'student',
-      read: false,
-    };
-
-    setNotifications(prev => [newNotif, ...prev]);
-
-    Promise.allSettled(
-      createdStudents.map(s => insertStudent(s, initialPayments))
-    ).then(() => {
-      Object.entries(groupCountDeltas).forEach(([gId, delta]) => {
-        updateGroupStudentCount(gId, delta).catch(() => {});
+      const groupDeltas: Record<string, number> = {};
+      succeeded.forEach((s) => {
+        if (s.groupId) {
+          groupDeltas[s.groupId] = (groupDeltas[s.groupId] || 0) + 1;
+        }
       });
-      insertNotification(newNotif).catch(() => {});
-    }).catch(err => {
-      handleAsyncError(err, () => refreshData());
-    });
+      await Promise.allSettled(
+        Object.entries(groupDeltas).map(([gId, delta]) => updateGroupStudentCount(gId, delta))
+      );
 
-    return createdStudents;
+      const newNotif: NotificationItem = {
+        id: `NOTIF-${Date.now()}`,
+        title: 'O‘quvchilar import qilindi',
+        message: `${succeeded.length} nafar yangi o‘quvchi ro‘yxatga kiritildi.`,
+        time: 'Hozirgina',
+        type: 'student',
+        read: false,
+      };
+      setNotifications((prev) => [newNotif, ...prev]);
+      void insertNotification(newNotif).catch(() => {});
+    }
+
+    if (failedErrors.length > 0) {
+      const summaryErr = new Error(
+        `${succeeded.length} ta saqlandi, ${failedErrors.length} ta xatolik bilan o‘tkazib yuborildi: ${failedErrors[0]}`
+      );
+      setError(summaryErr.message);
+      throw summaryErr;
+    }
+
+    setError(null);
+    return succeeded;
   };
 
 
@@ -1145,43 +1111,45 @@ export const CRMProvider: React.FC<{
   // STUDENT UPDATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const updateStudent = (
+  const updateStudent = async (
     id: string,
-    updated:
-      Partial<Student>
-  ) => {
+    updated: Partial<Student>
+  ): Promise<void> => {
+    ensureSupabaseReady('O‘quvchini yangilash');
 
-    const prevStudents =
-      students;
+    const existing = students.find((s) => s.id === id);
+    const nextGroupId = updated.groupId ?? existing?.groupId;
+    const nextStatus = updated.status ?? existing?.status;
+    if (
+      nextGroupId &&
+      (nextStatus === 'Active' || nextStatus === 'Trial') &&
+      (updated.groupId !== undefined && updated.groupId !== existing?.groupId ||
+        (updated.status !== undefined && existing?.status !== 'Active' && existing?.status !== 'Trial'))
+    ) {
+      const targetGroup = groups.find((g) => g.id === nextGroupId);
+      if (targetGroup) {
+        const capCheck = checkGroupCapacity(targetGroup, students, 1, id);
+        if (!capCheck.ok) {
+          const capErr = new Error(capCheck.message || 'Guruh sig‘imi to‘lgan.');
+          setError(capErr.message);
+          throw capErr;
+        }
+      }
+    }
 
-
-    setStudents(prev =>
-      prev.map(student =>
-        student.id === id
-
-          ? {
-              ...student,
-              ...updated,
-            }
-
-          : student
-      )
-    );
-
-
-    updateStudentInDb(
-      id,
-      updated
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setStudents(
-              prevStudents
-            )
-        )
+    try {
+      setError(null);
+      await updateStudentInDb(id, updated);
+      const nextStudents = students.map((student) =>
+        student.id === id ? { ...student, ...updated } : student
       );
+      setStudents(nextStudents);
+      setGroups((prev) => enrichGroupsWithCounts(prev, nextStudents));
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘quvchi ma’lumotlarini yangilashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1189,95 +1157,31 @@ export const CRMProvider: React.FC<{
   // STUDENT DELETE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const deleteStudent = (
-    id: string
-  ) => {
+  const deleteStudent = async (id: string): Promise<void> => {
+    ensureSupabaseReady('O‘quvchini o‘chirish');
 
-    const targetStudent =
-      students.find(
-        student =>
-          student.id === id
-      );
+    const targetStudent = students.find((student) => student.id === id);
 
+    try {
+      setError(null);
+      await deleteStudentFromDb(id);
 
-    const prevStudents =
-      students;
+      if (targetStudent?.groupId) {
+        await updateGroupStudentCount(targetStudent.groupId, -1).catch(() => {});
+      }
 
+      const nextStudents = students.filter((student) => student.id !== id);
+      setStudents(nextStudents);
+      setGroups((prev) => enrichGroupsWithCounts(prev, nextStudents));
 
-    const prevGroups =
-      groups;
-
-
-    if (targetStudent) {
-
-      setGroups(prev =>
-        enrichGroupsWithCounts(
-
-          prev.map(group =>
-            group.id ===
-            targetStudent.groupId
-
-              ? {
-                  ...group,
-
-                  currentStudentsCount:
-                    Math.max(
-                      0,
-                      group.currentStudentsCount - 1
-                    ),
-                }
-
-              : group
-          ),
-
-          students.filter(
-            student =>
-              student.id !== id
-          )
-        )
-      );
+      if (selectedStudentId === id) {
+        setSelectedStudentId(null);
+      }
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘quvchini o‘chirishda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
     }
-
-
-    setStudents(prev =>
-      prev.filter(
-        student =>
-          student.id !== id
-      )
-    );
-
-
-    if (
-      selectedStudentId === id
-    ) {
-      setSelectedStudentId(null);
-    }
-
-
-    deleteStudentFromDb(id)
-
-      .then(() =>
-        targetStudent &&
-        updateGroupStudentCount(
-          targetStudent.groupId,
-          -1
-        )
-      )
-
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () => {
-            setStudents(
-              prevStudents
-            );
-
-            setGroups(
-              prevGroups
-            );
-          }
-        )
-      );
   };
 
 
@@ -1285,7 +1189,7 @@ export const CRMProvider: React.FC<{
   // PAYMENT
   // ───────────────────────────────────────────────────────────────────────────
 
-  const recordPayment = ({
+  const recordPayment = async ({
     studentId,
     month,
     amount,
@@ -1299,92 +1203,34 @@ export const CRMProvider: React.FC<{
     discount?: number;
     method: PaymentMethod;
     notes?: string;
-  }) => {
+  }): Promise<void> => {
+    ensureSupabaseReady('To‘lovni qayd etish');
 
-    const receiptNo =
-      generateReceiptNo();
+    if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(discount) || discount < 0) {
+      const err = new Error('To‘lov va chegirma summasi manfiy bo‘lmagan haqiqiy son bo‘lishi kerak.');
+      setError(err.message);
+      throw err;
+    }
 
+    const targetStudent = students.find((student) => student.id === studentId);
+    const today = new Date().toISOString().split('T')[0];
 
-    const today =
-      new Date()
-        .toISOString()
-        .split('T')[0];
-
-
-    const status:
-      PaymentStatus =
-        discount > 0
-          ? 'Discount'
-          : 'Paid';
-
-
-    const prevStudents =
-      students;
-
-
-    setStudents(prev =>
-      prev.map(student => {
-
-        if (
-          student.id !==
-          studentId
-        ) {
-          return student;
-        }
-
-
-        const currentPayment =
-          student.payments[
-            month
-          ] || {
-
-            status:
-              'Unpaid' as PaymentStatus,
-
-            amountPaid:
-              0,
-
-            discount:
-              0,
-          };
-
-
-        return {
-          ...student,
-
-          payments: {
-            ...student.payments,
-
-            [month]: {
-              ...currentPayment,
-
-              status,
-
-              amountPaid:
-                amount,
-
-              discount,
-
-              paymentDate:
-                today,
-
-              method,
-
-              receiptNo,
-            },
-          },
-        };
-      })
-    );
-
-
-    const targetStudent =
-      students.find(
-        student =>
-          student.id ===
-          studentId
+    const existingPayment = targetStudent?.payments?.[month];
+    if (
+      existingPayment?.status === 'Paid' &&
+      existingPayment.paymentDate === today &&
+      existingPayment.amountPaid === amount &&
+      existingPayment.method === method
+    ) {
+      const dupErr = new Error(
+        `Takroriy to‘lov aniqlandi: ${month} oyi uchun ${amount.toLocaleString()} so‘m bugun (${existingPayment.receiptNo || ''}) allaqachon kiritilgan.`
       );
+      setError(dupErr.message);
+      throw dupErr;
+    }
 
+    const receiptNo = generateReceiptNo();
+    const status: PaymentStatus = discount > 0 ? 'Discount' : 'Paid';
 
     const paymentData = {
       status,
@@ -1395,66 +1241,48 @@ export const CRMProvider: React.FC<{
       receiptNo,
     };
 
+    try {
+      setError(null);
+      await upsertPayment(studentId, month, paymentData, notes);
 
-    if (targetStudent) {
-
-      const newNotif:
-        NotificationItem = {
-
-        id:
-          `NOTIF-${Date.now()}`,
-
-        title:
-          'Payment Recorded',
-
-        message:
-          `${Number(amount).toLocaleString()} so‘m to‘landi (${month}, ${targetStudent.fullName}, ${method}).`,
-
-        time:
-          'Just now',
-
-        type:
-          'payment',
-
-        read:
-          false,
-      };
-
-
-      setNotifications(
-        prev => [
-          newNotif,
-          ...prev,
-        ]
+      setStudents((prev) =>
+        prev.map((student) => {
+          if (student.id !== studentId) return student;
+          const currentPayment = student.payments[month] || {
+            status: 'Unpaid' as PaymentStatus,
+            amountPaid: 0,
+            discount: 0,
+          };
+          return {
+            ...student,
+            payments: {
+              ...student.payments,
+              [month]: {
+                ...currentPayment,
+                ...paymentData,
+              },
+            },
+          };
+        })
       );
 
-
-      insertNotification(
-        newNotif
-      )
-        .catch(err =>
-          handleAsyncError(
-            err
-          )
-        );
+      if (targetStudent) {
+        const newNotif: NotificationItem = {
+          id: `NOTIF-${Date.now()}`,
+          title: 'To‘lov qabul qilindi',
+          message: `${Number(amount).toLocaleString()} so‘m (${month}, ${targetStudent.fullName}, ${method}).`,
+          time: 'Hozirgina',
+          type: 'payment',
+          read: false,
+        };
+        setNotifications((prev) => [newNotif, ...prev]);
+        void insertNotification(newNotif).catch(() => {});
+      }
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'To‘lovni bazaga yozishda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
     }
-
-
-    upsertPayment(
-      studentId,
-      month,
-      paymentData,
-      notes
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setStudents(
-              prevStudents
-            )
-        )
-      );
   };
 
 
@@ -1462,53 +1290,31 @@ export const CRMProvider: React.FC<{
   // TEACHER CREATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const addTeacher = (
-    teacherData:
-      Omit<
-        Teacher,
-        'id'
-        | 'groupsCount'
-        | 'studentsCount'
-        | 'rating'
-      >
-  ) => {
+  const addTeacher = async (
+    teacherData: Omit<
+      Teacher,
+      'id' | 'groupsCount' | 'studentsCount' | 'rating'
+    >
+  ): Promise<void> => {
+    ensureSupabaseReady('O‘qituvchi qo‘shish');
 
-    const newTeacher:
-      Teacher = {
-
+    const newTeacher: Teacher = {
       ...teacherData,
-
-      id:
-        nextTeacherId(
-          teachers
-        ),
-
-      groupsCount:
-        0,
-
-      studentsCount:
-        0,
-
-      rating:
-        5.0,
+      id: nextTeacherId(teachers),
+      groupsCount: 0,
+      studentsCount: 0,
+      rating: 5.0,
     };
 
-
-    setTeachers(prev => [
-      newTeacher,
-      ...prev,
-    ]);
-
-
-    insertTeacher(
-      newTeacher
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () => refreshData()
-        )
-      );
+    try {
+      setError(null);
+      await insertTeacher(newTeacher);
+      setTeachers((prev) => [newTeacher, ...prev]);
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘qituvchini bazaga saqlashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1516,43 +1322,25 @@ export const CRMProvider: React.FC<{
   // TEACHER UPDATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const updateTeacher = (
+  const updateTeacher = async (
     id: string,
-    updated:
-      Partial<Teacher>
-  ) => {
+    updated: Partial<Teacher>
+  ): Promise<void> => {
+    ensureSupabaseReady('O‘qituvchini yangilash');
 
-    const prevTeachers =
-      teachers;
-
-
-    setTeachers(prev =>
-      prev.map(teacher =>
-        teacher.id === id
-
-          ? {
-              ...teacher,
-              ...updated,
-            }
-
-          : teacher
-      )
-    );
-
-
-    updateTeacherInDb(
-      id,
-      updated
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setTeachers(
-              prevTeachers
-            )
+    try {
+      setError(null);
+      await updateTeacherInDb(id, updated);
+      setTeachers((prev) =>
+        prev.map((teacher) =>
+          teacher.id === id ? { ...teacher, ...updated } : teacher
         )
       );
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘qituvchi ma’lumotlarini yangilashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1560,39 +1348,21 @@ export const CRMProvider: React.FC<{
   // TEACHER DELETE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const deleteTeacher = (
-    id: string
-  ) => {
+  const deleteTeacher = async (id: string): Promise<void> => {
+    ensureSupabaseReady('O‘qituvchini o‘chirish');
 
-    const prevTeachers =
-      teachers;
-
-
-    setTeachers(prev =>
-      prev.filter(
-        teacher =>
-          teacher.id !== id
-      )
-    );
-
-
-    if (
-      selectedTeacherId === id
-    ) {
-      setSelectedTeacherId(null);
+    try {
+      setError(null);
+      await deleteTeacherFromDb(id);
+      setTeachers((prev) => prev.filter((teacher) => teacher.id !== id));
+      if (selectedTeacherId === id) {
+        setSelectedTeacherId(null);
+      }
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'O‘qituvchini o‘chirishda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
     }
-
-
-    deleteTeacherFromDb(id)
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setTeachers(
-              prevTeachers
-            )
-        )
-      );
   };
 
 
@@ -1600,45 +1370,65 @@ export const CRMProvider: React.FC<{
   // GROUP CREATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const addGroup = (
+  const formatGroupMutationError = (err: unknown, fallback: string): Error => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    const lower = raw.toLowerCase();
+
+    if (lower.includes('23503') || lower.includes('foreign key')) {
+      if (lower.includes('students')) {
+        return new Error('Bu guruhga biriktirilgan o‘quvchilar mavjud. Avval o‘quvchilarni boshqa guruhga o‘tkazing.');
+      }
+      if (lower.includes('attendance')) {
+        return new Error('Bu guruh bo‘yicha davomat yozuvlari mavjudligi sababli o‘chirib bo‘lmadi.');
+      }
+      return new Error('Bu guruh boshqa ma’lumotlar bilan bog‘langanligi sababli amalni bajarib bo‘lmadi.');
+    }
+
+    if (lower.includes('42501') || lower.includes('row-level security') || lower.includes('permission denied')) {
+      return new Error('Bu amalni bajarish uchun ruxsat yetarli emas.');
+    }
+
+    if (lower.includes('22p02') || lower.includes('invalid input syntax for type uuid')) {
+      return new Error('Tanlangan ustoz yoki guruh bazada topilmadi.');
+    }
+
+    if (lower.includes('23505') || lower.includes('duplicate key')) {
+      return new Error('Bunday nom yoki kodli guruh allaqachon mavjud.');
+    }
+
+    return new Error(raw || fallback);
+  };
+
+  const addGroup = async (
     groupData:
       Omit<
         Group,
         'id'
         | 'currentStudentsCount'
       >
-  ) => {
+  ): Promise<void> => {
+    if (!isSupabaseConfigured) {
+      const err = new Error('Supabase ulanmagan. Guruhni saqlab bo‘lmadi.');
+      setError(err.message);
+      throw err;
+    }
 
-    const newGroup:
-      Group = {
-
+    const newGroup: Group = {
       ...groupData,
-
-      id:
-        nextGroupId(
-          groups
-        ),
-
-      currentStudentsCount:
-        0,
+      id: nextGroupId(groups),
+      currentStudentsCount: 0,
     };
 
-
-    setGroups(prev => [
-      newGroup,
-      ...prev,
-    ]);
-
-
-    insertGroup(
-      newGroup
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () => refreshData()
-        )
-      );
+    try {
+      setError(null);
+      await insertGroup(newGroup);
+      setGroups(prev => [newGroup, ...prev]);
+    } catch (err) {
+      const formatted = formatGroupMutationError(err, 'Yangi guruhni saqlashda xatolik yuz berdi.');
+      console.error('[CRM Group] Insert failed:', err);
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1646,43 +1436,32 @@ export const CRMProvider: React.FC<{
   // GROUP UPDATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const updateGroup = (
+  const updateGroup = async (
     id: string,
-    updated:
-      Partial<Group>
-  ) => {
+    updated: Partial<Group>
+  ): Promise<void> => {
+    if (!isSupabaseConfigured) {
+      const err = new Error('Supabase ulanmagan. Guruhni yangilab bo‘lmadi.');
+      setError(err.message);
+      throw err;
+    }
 
-    const prevGroups =
-      groups;
-
-
-    setGroups(prev =>
-      prev.map(group =>
-        group.id === id
-
-          ? {
-              ...group,
-              ...updated,
-            }
-
-          : group
-      )
-    );
-
-
-    updateGroupInDb(
-      id,
-      updated
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setGroups(
-              prevGroups
-            )
+    try {
+      setError(null);
+      await updateGroupInDb(id, updated);
+      setGroups(prev =>
+        prev.map(group =>
+          group.id === id
+            ? { ...group, ...updated }
+            : group
         )
       );
+    } catch (err) {
+      const formatted = formatGroupMutationError(err, 'Guruh ma’lumotlarini yangilashda xatolik yuz berdi.');
+      console.error('[CRM Group] Update failed:', err);
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1690,39 +1469,31 @@ export const CRMProvider: React.FC<{
   // GROUP DELETE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const deleteGroup = (
+  const deleteGroup = async (
     id: string
-  ) => {
-
-    const prevGroups =
-      groups;
-
-
-    setGroups(prev =>
-      prev.filter(
-        group =>
-          group.id !== id
-      )
-    );
-
-
-    if (
-      selectedGroupId === id
-    ) {
-      setSelectedGroupId(null);
+  ): Promise<void> => {
+    if (!isSupabaseConfigured) {
+      const err = new Error('Supabase ulanmagan. Guruhni o‘chirib bo‘lmadi.');
+      setError(err.message);
+      throw err;
     }
 
-
-    deleteGroupFromDb(id)
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setGroups(
-              prevGroups
-            )
-        )
+    try {
+      setError(null);
+      await deleteGroupFromDb(id);
+      setGroups(prev =>
+        prev.filter(group => group.id !== id)
       );
+
+      if (selectedGroupId === id) {
+        setSelectedGroupId(null);
+      }
+    } catch (err) {
+      const formatted = formatGroupMutationError(err, 'Guruhni o‘chirishda xatolik yuz berdi.');
+      console.error('[CRM Group] Delete failed:', err);
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1730,41 +1501,25 @@ export const CRMProvider: React.FC<{
   // EXPENSE CREATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const addExpense = (
-    expenseData:
-      Omit<
-        Expense,
-        'id'
-      >
-  ) => {
+  const addExpense = async (
+    expenseData: Omit<Expense, 'id'>
+  ): Promise<void> => {
+    ensureSupabaseReady('Xarajat qo‘shish');
 
-    const newExpense:
-      Expense = {
-
+    const newExpense: Expense = {
       ...expenseData,
-
-      id:
-        nextExpenseId(
-          expenses
-        ),
+      id: nextExpenseId(expenses),
     };
 
-
-    setExpenses(prev => [
-      newExpense,
-      ...prev,
-    ]);
-
-
-    insertExpense(
-      newExpense
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () => refreshData()
-        )
-      );
+    try {
+      setError(null);
+      await insertExpense(newExpense);
+      setExpenses((prev) => [newExpense, ...prev]);
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Xarajatni saqlashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1772,43 +1527,25 @@ export const CRMProvider: React.FC<{
   // EXPENSE UPDATE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const updateExpense = (
+  const updateExpense = async (
     id: string,
-    updated:
-      Partial<Expense>
-  ) => {
+    updated: Partial<Expense>
+  ): Promise<void> => {
+    ensureSupabaseReady('Xarajatni yangilash');
 
-    const prevExpenses =
-      expenses;
-
-
-    setExpenses(prev =>
-      prev.map(expense =>
-        expense.id === id
-
-          ? {
-              ...expense,
-              ...updated,
-            }
-
-          : expense
-      )
-    );
-
-
-    updateExpenseInDb(
-      id,
-      updated
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setExpenses(
-              prevExpenses
-            )
+    try {
+      setError(null);
+      await updateExpenseInDb(id, updated);
+      setExpenses((prev) =>
+        prev.map((expense) =>
+          expense.id === id ? { ...expense, ...updated } : expense
         )
       );
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Xarajatni yangilashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1816,32 +1553,18 @@ export const CRMProvider: React.FC<{
   // EXPENSE DELETE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const deleteExpense = (
-    id: string
-  ) => {
+  const deleteExpense = async (id: string): Promise<void> => {
+    ensureSupabaseReady('Xarajatni o‘chirish');
 
-    const prevExpenses =
-      expenses;
-
-
-    setExpenses(prev =>
-      prev.filter(
-        expense =>
-          expense.id !== id
-      )
-    );
-
-
-    deleteExpenseFromDb(id)
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setExpenses(
-              prevExpenses
-            )
-        )
-      );
+    try {
+      setError(null);
+      await deleteExpenseFromDb(id);
+      setExpenses((prev) => prev.filter((expense) => expense.id !== id));
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Xarajatni o‘chirishda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1849,90 +1572,43 @@ export const CRMProvider: React.FC<{
   // ATTENDANCE
   // ───────────────────────────────────────────────────────────────────────────
 
-  const saveAttendance = (
+  const saveAttendance = async (
     newRecords: Omit<AttendanceRecord, 'id'>[]
-  ) => {
+  ): Promise<void> => {
+    ensureSupabaseReady('Davomatni saqlash');
 
-    const prevAttendanceRecords =
-      attendanceRecords;
+    const timestamp = Date.now();
+    const existingByKey = new Map(
+      attendanceRecords.map((record) => [`${record.studentId}__${record.date}`, record])
+    );
 
-
-    const timestamp =
-      Date.now();
-
-
-    const existingByKey =
-      new Map(
-        attendanceRecords.map(record => [
-          `${record.studentId}__${record.date}`,
-          record,
-        ])
-      );
-
-
-    const formattedRecords:
-      AttendanceRecord[] =
-        newRecords.map(
-          (record, index) => {
-
-            const key =
-              `${record.studentId}__${record.date}`;
-
-
-            const existingRecord =
-              existingByKey.get(key);
-
-
-            return {
-              ...record,
-
-              id:
-                existingRecord?.id ??
-                `ATT-${timestamp}-${index}`,
-            };
-          }
-        );
-
-
-    setAttendanceRecords(prev => {
-
-      const updatedKeys =
-        new Set(
-          formattedRecords.map(
-            record =>
-              `${record.studentId}__${record.date}`
-          )
-        );
-
-
-      const untouchedRecords =
-        prev.filter(
-          record =>
-            !updatedKeys.has(
-              `${record.studentId}__${record.date}`
-            )
-        );
-
-
-      return [
-        ...formattedRecords,
-        ...untouchedRecords,
-      ];
+    const formattedRecords: AttendanceRecord[] = newRecords.map((record, index) => {
+      const key = `${record.studentId}__${record.date}`;
+      const existingRecord = existingByKey.get(key);
+      return {
+        ...record,
+        id: existingRecord?.id ?? `ATT-${timestamp}-${index}`,
+      };
     });
 
+    try {
+      setError(null);
+      await insertAttendanceRecords(formattedRecords);
 
-    insertAttendanceRecords(
-      formattedRecords
-    )
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setAttendanceRecords(
-              prevAttendanceRecords
-            )
-        )
-      );
+      setAttendanceRecords((prev) => {
+        const updatedKeys = new Set(
+          formattedRecords.map((record) => `${record.studentId}__${record.date}`)
+        );
+        const untouchedRecords = prev.filter(
+          (record) => !updatedKeys.has(`${record.studentId}__${record.date}`)
+        );
+        return [...formattedRecords, ...untouchedRecords];
+      });
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Davomatni bazaga saqlashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1940,33 +1616,21 @@ export const CRMProvider: React.FC<{
   // NOTIFICATION READ
   // ───────────────────────────────────────────────────────────────────────────
 
-  const markNotificationRead = (
-    id: string
-  ) => {
+  const markNotificationRead = async (id: string): Promise<void> => {
+    if (!isSupabaseConfigured) return;
 
-    setNotifications(prev =>
-      prev.map(
-        notification =>
-          notification.id === id
-
-            ? {
-                ...notification,
-                read: true,
-              }
-
-            : notification
-      )
-    );
-
-
-    markNotificationReadInDb(
-      id
-    )
-      .catch(err =>
-        handleAsyncError(
-          err
+    try {
+      await markNotificationReadInDb(id);
+      setNotifications((prev) =>
+        prev.map((notification) =>
+          notification.id === id ? { ...notification, read: true } : notification
         )
       );
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Bildirishnomani yangilashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -1974,25 +1638,18 @@ export const CRMProvider: React.FC<{
   // CLEAR NOTIFICATIONS
   // ───────────────────────────────────────────────────────────────────────────
 
-  const clearAllNotifications = () => {
+  const clearAllNotifications = async (): Promise<void> => {
+    ensureSupabaseReady('Bildirishnomalarni tozalash');
 
-    const prev =
-      notifications;
-
-
-    setNotifications([]);
-
-
-    clearAllNotificationsInDb()
-      .catch(err =>
-        handleAsyncError(
-          err,
-          () =>
-            setNotifications(
-              prev
-            )
-        )
-      );
+    try {
+      setError(null);
+      await clearAllNotificationsInDb();
+      setNotifications([]);
+    } catch (err) {
+      const formatted = formatSupabaseError(err, 'Bildirishnomalarni tozalashda xatolik yuz berdi.');
+      setError(formatted.message);
+      throw formatted;
+    }
   };
 
 
@@ -2000,184 +1657,25 @@ export const CRMProvider: React.FC<{
   // FINANCIAL CALCULATIONS
   // ───────────────────────────────────────────────────────────────────────────
 
-  const financials =
-    useMemo(() => {
+  const financials = useMemo(() => {
+    const currentAcademicMonth = getCurrentAcademicMonth();
+    const newStudentsThisMonth = students.filter((student) =>
+      isCurrentCalendarMonth(student.joinedDate)
+    ).length;
 
-      const totalStudents =
-        students.length;
-
-
-      const activeStudents =
-        students.filter(
-          student =>
-            student.status ===
-            'Active'
-        ).length;
-
-
-      const newStudentsThisMonth =
-        students.filter(
-          student =>
-            isCurrentCalendarMonth(
-              student.joinedDate
-            )
-        ).length;
-
-
-      const currentAcademicMonth =
-        getCurrentAcademicMonth();
-
-
-      let monthlyExpectedIncome =
-        0;
-
-
-      let paidIncome =
-        0;
-
-
-      let unpaidIncome =
-        0;
-
-
-      let unpaidCount =
-        0;
-
-
-      students.forEach(
-        student => {
-
-          if (
-            student.status !==
-              'Active'
-            &&
-            student.status !==
-              'Trial'
-          ) {
-            return;
-          }
-
-
-          monthlyExpectedIncome +=
-            student.monthlyFee;
-
-
-          const paymentInfo =
-            student.payments[
-              currentAcademicMonth
-            ];
-
-
-          if (paymentInfo) {
-
-            if (
-              paymentInfo.status ===
-                'Paid'
-              ||
-              paymentInfo.status ===
-                'Discount'
-            ) {
-
-              paidIncome +=
-                paymentInfo.amountPaid;
-
-            } else if (
-              paymentInfo.status ===
-                'Unpaid'
-              ||
-              paymentInfo.status ===
-                'Overdue'
-            ) {
-
-              unpaidIncome +=
-                student.monthlyFee;
-
-
-              unpaidCount +=
-                1;
-            }
-          }
-        }
-      );
-
-
-      const expensesTotal =
-        expenses.reduce(
-          (
-            accumulator,
-            expense
-          ) =>
-            accumulator +
-            expense.amount,
-          0
-        );
-
-
-      const netProfit =
-        paidIncome -
-        expensesTotal;
-
-
-      let overallAttendancePercentage =
-        0;
-
-
-      if (
-        attendanceRecords.length >
-        0
-      ) {
-
-        const present =
-          attendanceRecords.filter(
-            record =>
-              record.status ===
-                'Present'
-              ||
-              record.status ===
-                'Late'
-          ).length;
-
-
-        overallAttendancePercentage =
-          Math.round(
-            (
-              present /
-              attendanceRecords.length
-            ) *
-            1000
-          ) / 10;
-      }
-
-
-      return {
-        totalStudents,
-
-        activeStudents,
-
-        newStudentsThisMonth,
-
-        monthlyExpectedIncome,
-
-        paidIncome,
-
-        unpaidIncome,
-
-        expensesTotal,
-
-        netProfit,
-
-        overallAttendancePercentage,
-
-        currentAcademicMonth,
-
-        unpaidCount,
-      };
-
-    }, [
+    const summary = calculateFinancialSummary(
       students,
       expenses,
       attendanceRecords,
-    ]);
+      currentAcademicMonth
+    );
+
+    return {
+      ...summary,
+      newStudentsThisMonth,
+      currentAcademicMonth,
+    };
+  }, [students, expenses, attendanceRecords]);
 
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -2199,6 +1697,7 @@ export const CRMProvider: React.FC<{
         isLoading,
         isInitialized,
         error,
+        clearError,
         refreshData,
 
         settings,
