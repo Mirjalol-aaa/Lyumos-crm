@@ -3,13 +3,14 @@
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.2';
+import { ClientError, getCorsHeaders, toSafeClientError } from '../_shared/security.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const MAX_QUESTION_CHARS = 1500;
+const MAX_SNAPSHOT_CHARS = 8000;
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -75,11 +76,22 @@ serve(async (req) => {
       );
     }
 
-    const { question, snapshot } = await req.json();
-    if (!question || typeof question !== 'string') {
-      throw new Error('Savol matni majburiy.');
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      throw new ClientError('So‘rov ma’lumoti noto‘g‘ri.', 400);
     }
 
+    const question = typeof body?.question === 'string' ? body.question.trim() : '';
+    if (!question) {
+      throw new ClientError('Savol matni majburiy.', 400);
+    }
+    if (question.length > MAX_QUESTION_CHARS) {
+      throw new ClientError(`Savol ${MAX_QUESTION_CHARS} ta belgidan oshmasligi kerak.`, 400);
+    }
+
+    const snapshotJson = JSON.stringify(body?.snapshot || {}).slice(0, MAX_SNAPSHOT_CHARS);
     const systemInstruction =
       "Siz LUMOS o'quv markazi CRM tahlil yordamchisisiz. Faqat berilgan agregat statistikaga tayanib o'zbek lotin tilida qisqa va aniq javob bering. Taxmin qilmang.";
 
@@ -94,7 +106,7 @@ serve(async (req) => {
               role: 'user',
               parts: [
                 {
-                  text: `${systemInstruction}\n\nJoriy ko'rsatkichlar (JSON):\n${JSON.stringify(snapshot || {})}\n\nSavol: ${question}`,
+                  text: `${systemInstruction}\n\nJoriy ko'rsatkichlar (JSON):\n${snapshotJson}\n\nSavol: ${question}`,
                 },
               ],
             },
@@ -105,7 +117,8 @@ serve(async (req) => {
 
     const payload = await response.json();
     if (!response.ok) {
-      throw new Error(payload?.error?.message || 'Gemini API javob xatosi.');
+      console.error('[ai-assistant Gemini error]', payload);
+      throw new ClientError('AI xizmati hozir javob bera olmadi. Keyinroq urinib ko‘ring.', 502);
     }
 
     const answer =
@@ -116,10 +129,11 @@ serve(async (req) => {
       JSON.stringify({ success: true, answer }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const safe = toSafeClientError(err, 'AI xizmatida server xatosi yuz berdi.');
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'AI xizmati xatosi' }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      JSON.stringify({ success: false, error: safe.message }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: safe.status }
     );
   }
 });

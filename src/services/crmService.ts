@@ -1350,28 +1350,24 @@ Promise<void> {
 export async function upsertSettings(
   settings: CenterSettings
 ): Promise<void> {
-  try {
-    const client = requireSupabase();
+  const client = requireSupabase();
 
-    const { error } =
-      await client
-        .from('center_settings')
-        .upsert(
-          settingsToDb(
-            settings,
-            SETTINGS_CODE
-          ),
-          {
-            onConflict:
-              'code',
-          }
-        );
+  const { error } =
+    await client
+      .from('center_settings')
+      .upsert(
+        settingsToDb(
+          settings,
+          SETTINGS_CODE
+        ),
+        {
+          onConflict:
+            'code',
+        }
+      );
 
-    if (error) {
-      console.warn('[Supabase Warning] Settings upsert:', error.message);
-    }
-  } catch (err) {
-    console.warn('[Supabase Warning] Settings error:', err);
+  if (error) {
+    throw new Error(error.message);
   }
 }
 

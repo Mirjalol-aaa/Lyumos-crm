@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildClickSignInput,
   buildInternalAuthEmail,
+  buildSafePaymentReturnBase,
   canManageTargetUser,
   checkScopeCompatibility,
   escapeLikeLiteral,
   formatDbRoleLabel,
   generateTemporaryPassword,
   isAccountActiveForLogin,
+  isAllowedCorsOrigin,
   isBrowserSafeSupabaseKey,
   isSafeLoginIdentifier,
   isValidUsername,
@@ -147,4 +150,48 @@ test('isBrowserSafeSupabaseKey blocks sb_secret_ and service_role JWT while allo
   assert.equal(isBrowserSafeSupabaseKey(anonJwt).kind, 'anon_jwt');
   assert.equal(isBrowserSafeSupabaseKey(serviceJwt).ok, false);
   assert.equal(isBrowserSafeSupabaseKey(serviceJwt).kind, 'service_role_jwt');
+});
+
+test('isAllowedCorsOrigin allows production hosts and localhost while blocking untrusted origins', () => {
+  assert.equal(isAllowedCorsOrigin('https://mirjalol-aaa.github.io'), true);
+  assert.equal(isAllowedCorsOrigin('https://lyumos-crm.vercel.app/'), true);
+  assert.equal(isAllowedCorsOrigin('https://lumosuz.vercel.app'), true);
+  assert.equal(isAllowedCorsOrigin('http://localhost:3000'), true);
+  assert.equal(isAllowedCorsOrigin('https://evil.example.com'), false);
+  assert.equal(isAllowedCorsOrigin(null), false);
+});
+
+test('buildSafePaymentReturnBase preserves GitHub Pages subpaths and Vercel roots', () => {
+  assert.equal(
+    buildSafePaymentReturnBase('https://mirjalol-aaa.github.io', '/Lyumos-crm/'),
+    'https://mirjalol-aaa.github.io/Lyumos-crm/#/payment/success'
+  );
+  assert.equal(
+    buildSafePaymentReturnBase('https://mirjalol-aaa.github.io', '/Lyumos-crm/index.html'),
+    'https://mirjalol-aaa.github.io/Lyumos-crm/#/payment/success'
+  );
+  assert.equal(
+    buildSafePaymentReturnBase('https://lyumos-crm.vercel.app', '/'),
+    'https://lyumos-crm.vercel.app/#/payment/success'
+  );
+});
+
+test('buildClickSignInput includes merchant_prepare_id strictly on action=1 (Complete)', () => {
+  const base = {
+    clickTransId: '991',
+    serviceId: '123',
+    secretKey: 'sec',
+    merchantTransId: 'tx-uuid',
+    merchantPrepareId: 'prep-uuid',
+    amountStr: '250000',
+    signTime: '2026-12-29 12:00:00',
+  };
+  assert.equal(
+    buildClickSignInput({ ...base, actionStr: '0', action: 0 }),
+    '991123sectx-uuid25000002026-12-29 12:00:00'
+  );
+  assert.equal(
+    buildClickSignInput({ ...base, actionStr: '1', action: 1 }),
+    '991123sectx-uuidprep-uuid25000012026-12-29 12:00:00'
+  );
 });

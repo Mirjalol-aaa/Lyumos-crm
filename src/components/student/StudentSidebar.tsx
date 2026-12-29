@@ -40,10 +40,10 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   setCollapsed,
 }) => {
   const { students, settings, updateSettings } = useCRM();
-  const { activeStudentId, homeworkTasks, submissions } = useLMS();
+  const { activeStudentId, currentUser, homeworkTasks, submissions } = useLMS();
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
 
-  const currentStudent = students.find(s => s.id === activeStudentId) || students[0];
+  const currentStudent = students.find((s) => s.id === activeStudentId) || null;
 
   const mySubmissions = new Set(
     submissions.filter(s => s.studentId === currentStudent?.id).map(s => s.taskId)
@@ -235,10 +235,10 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
 
             <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
               <p className="truncate text-xs font-bold text-slate-800 dark:text-white">
-                {currentStudent?.fullName || 'Talaba'}
+                {currentStudent?.fullName || currentUser?.name || 'Talaba'}
               </p>
               <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                {currentStudent?.groupName || 'Guruh'}
+                {currentStudent?.groupName || 'Kabinet'}
               </p>
             </div>
 

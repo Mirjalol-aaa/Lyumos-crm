@@ -32,14 +32,22 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   collapsed,
   setCollapsed,
 }) => {
-  const { teachers, settings, updateSettings } = useCRM();
-  const { activeTeacherId, submissions } = useLMS();
+  const { teachers, groups, settings, updateSettings } = useCRM();
+  const { activeTeacherId, currentUser, homeworkTasks, submissions } = useLMS();
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
 
-  const currentTeacher = teachers.find(t => t.id === activeTeacherId) || teachers[0];
+  const currentTeacher = teachers.find((t) => t.id === activeTeacherId) || null;
+  const myGroupIds = new Set(
+    currentTeacher ? groups.filter((g) => g.teacherId === currentTeacher.id).map((g) => g.id) : []
+  );
+  const myTaskIds = new Set(
+    homeworkTasks
+      .filter((t) => (currentTeacher && t.teacherId === currentTeacher.id) || myGroupIds.has(t.groupId))
+      .map((t) => t.id)
+  );
 
   const pendingSubmissions = submissions.filter(
-    s => s.status === 'pending'
+    (s) => s.status === 'pending' && myTaskIds.has(s.taskId)
   ).length;
 
   const navItems: {
@@ -217,7 +225,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
 
             <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
               <p className="truncate text-xs font-bold text-slate-800 dark:text-white">
-                {currentTeacher?.fullName || 'O‘qituvchi'}
+                {currentTeacher?.fullName || currentUser?.name || 'O‘qituvchi'}
               </p>
               <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
                 Ustoz Paneli

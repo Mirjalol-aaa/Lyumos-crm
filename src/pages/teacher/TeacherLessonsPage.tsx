@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import { Lesson } from '../../types/lms';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { showToast } from '../../components/common/Toast';
 import {
+  AlertCircle,
   Video,
   Plus,
   Trash2,
@@ -21,12 +22,19 @@ export const TeacherLessonsPage: React.FC = () => {
   const { groups, teachers } = useCRM();
   const { activeTeacherId, lessons, addLesson, deleteLesson } = useLMS();
 
-  const currentTeacher = teachers.find(t => t.id === activeTeacherId) || teachers[0];
-  const myGroups = groups.filter(g => g.teacherId === currentTeacher?.id);
-
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(
-    myGroups[0]?.id || groups[0]?.id || ''
+  const currentTeacher = teachers.find((t) => t.id === activeTeacherId) || null;
+  const myGroups = useMemo(
+    () => (currentTeacher ? groups.filter((g) => g.teacherId === currentTeacher.id) : []),
+    [groups, currentTeacher]
   );
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+
+  useEffect(() => {
+    if ((!selectedGroupId || !myGroups.some((g) => g.id === selectedGroupId)) && myGroups[0]?.id) {
+      setSelectedGroupId(myGroups[0].id);
+    }
+  }, [myGroups, selectedGroupId]);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -38,8 +46,22 @@ export const TeacherLessonsPage: React.FC = () => {
   const [deletingLesson, setDeletingLesson] = useState<Lesson | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const currentGroup = groups.find(g => g.id === selectedGroupId);
-  const filteredLessons = lessons.filter(l => l.groupId === selectedGroupId);
+  const currentGroup = myGroups.find((g) => g.id === selectedGroupId) || null;
+  const filteredLessons = lessons.filter((l) => Boolean(selectedGroupId) && l.groupId === selectedGroupId);
+
+  if (!currentTeacher) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">Ustoz profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Dars yuklash uchun hisobingizga o‘qituvchi profili (`teacher_id`) bog‘langan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const handleCreateLesson = async (e: React.FormEvent) => {
     e.preventDefault();

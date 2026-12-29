@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import { HomeworkTask, HomeworkSubmission } from '../../types/lms';
+import { showToast } from '../../components/common/Toast';
 import {
+  AlertCircle,
   FileCheck2,
   Clock,
   Award,
@@ -17,39 +19,62 @@ export const StudentHomeworkPage: React.FC = () => {
   const { students } = useCRM();
   const { activeStudentId, homeworkTasks, submissions, submitHomework } = useLMS();
 
-  const currentStudent = students.find(s => s.id === activeStudentId) || students[0];
+  const currentStudent = students.find((s) => s.id === activeStudentId) || null;
 
   const [submittingTask, setSubmittingTask] = useState<HomeworkTask | null>(null);
   const [submissionText, setSubmissionText] = useState('');
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Filter tasks for student's group
-  const myTasks = homeworkTasks.filter(
-    t => t.groupId === currentStudent?.groupId || !t.groupId
-  );
+  if (!currentStudent) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">O‘quvchi profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Uyga vazifalarni topshirish uchun hisobingizga o‘quvchi profili (`student_id`) bog‘langan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Filter tasks strictly for student's group
+  const myTasks = homeworkTasks.filter((t) => t.groupId === currentStudent.groupId);
 
   const mySubmissionsMap = new Map<string, HomeworkSubmission>();
   submissions
-    .filter(s => s.studentId === currentStudent?.id)
-    .forEach(s => mySubmissionsMap.set(s.taskId, s));
+    .filter((s) => s.studentId === currentStudent.id)
+    .forEach((s) => mySubmissionsMap.set(s.taskId, s));
 
   const handleSubmitTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!submittingTask) return;
+    if (!submittingTask || !currentStudent || isSubmitting) return;
 
     setIsSubmitting(true);
     try {
       await submitHomework({
         taskId: submittingTask.id,
-        studentId: currentStudent?.id || 'STU-1001',
+        studentId: currentStudent.id,
         submissionText: submissionText.trim(),
         attachmentUrl: attachmentUrl.trim() || undefined,
       });
 
+      showToast({
+        type: 'success',
+        title: 'Vazifa topshirildi',
+        message: `${submittingTask.title} bo‘yicha javobingiz yuborildi.`,
+      });
       setSubmittingTask(null);
       setSubmissionText('');
       setAttachmentUrl('');
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Topshirib bo‘lmadi',
+        message: err instanceof Error ? err.message : 'Vazifani yuborishda xatolik yuz berdi.',
+      });
     } finally {
       setIsSubmitting(false);
     }

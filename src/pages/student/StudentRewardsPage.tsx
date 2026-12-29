@@ -21,8 +21,8 @@ export const StudentRewardsPage: React.FC = () => {
   const { students, attendanceRecords } = useCRM();
   const { activeStudentId, submissions } = useLMS();
 
-  const currentStudent = students.find((s) => s.id === activeStudentId) || students[0];
-  const claimStorageKey = `lumos_reward_claims_${currentStudent?.id || 'guest'}`;
+  const currentStudent = students.find((s) => s.id === activeStudentId) || null;
+  const claimStorageKey = `lumos_reward_claims_${currentStudent?.id || 'unlinked'}`;
 
   const [claimedItems, setClaimedItems] = useState<Array<{ id: string; title: string; cost: number }>>([]);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -87,6 +87,20 @@ export const StudentRewardsPage: React.FC = () => {
       text: `"${reward.title}" so‘rovi mahalliy ro‘yxatga saqlandi. Sovg‘ani olish uchun markaz administratoriga murojaat qiling.`,
     });
   };
+
+  if (!currentStudent) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">O‘quvchi profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Tangalar va sovg‘alarni ko‘rish uchun hisobingizga o‘quvchi profili (`student_id`) bog‘langan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">

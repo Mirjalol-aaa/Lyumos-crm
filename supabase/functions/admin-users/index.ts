@@ -4,16 +4,16 @@
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.2';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+import { ClientError, getCorsHeaders, toSafeClientError } from '../_shared/security.ts';
 
 const INTERNAL_DOMAIN = 'users.lumos.local';
 const ALLOWED_ROLES = new Set(['super_admin', 'admin', 'manager', 'teacher', 'student', 'parent']);
 
-function jsonResponse(payload: Record<string, unknown>, status = 200) {
+function jsonResponse(
+  corsHeaders: Record<string, string>,
+  payload: Record<string, unknown>,
+  status = 200
+) {
   return new Response(JSON.stringify(payload), {
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     status,
@@ -93,13 +93,15 @@ function canActorManage(
   if (actorRole === 'manager') {
     if (!['teacher', 'student', 'parent'].includes(targetRole)) return false;
     const branches = getActorBranches(actorProfile);
-    if (!targetBranchId) return branches.length > 0;
+    if (!targetBranchId) return false;
     return branches.includes(targetBranchId);
   }
   return false;
 }
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -111,10 +113,10 @@ serve(async (req) => {
     const authHeader = req.headers.get('Authorization');
 
     if (!supabaseUrl || !serviceRoleKey || !anonKey) {
-      return jsonResponse({ success: false, error: 'Server konfiguratsiyasi to‘liq emas.' }, 500);
+      return jsonResponse(corsHeaders, { success: false, error: 'Server konfiguratsiyasi to‘liq emas.' }, 500);
     }
     if (!authHeader) {
-      return jsonResponse({ success: false, error: 'Avtorizatsiya tokeni talab qilinadi.' }, 401);
+      return jsonResponse(corsHeaders, { success: false, error: 'Avtorizatsiya tokeni talab qilinadi.' }, 401);
     }
 
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -127,7 +129,7 @@ serve(async (req) => {
 
     const { data: userData, error: userErr } = await userClient.auth.getUser();
     if (userErr || !userData?.user) {
-      return jsonResponse({ success: false, error: 'Sessiya haqiqiy emas yoki muddati tugagan.' }, 401);
+      return jsonResponse(corsHeaders, { success: false, error: 'Sessiya haqiqiy emas yoki muddati tugagan.' }, 401);
     }
 
     const { data: actorProfile } = await adminClient
@@ -142,17 +144,20 @@ serve(async (req) => {
       !['super_admin', 'admin', 'manager'].includes(actorProfile.role)
     ) {
       return jsonResponse(
+        corsHeaders,
         { success: false, error: 'Bu amal faqat faol administrator yoki filial menejeri uchun.' },
         403
       );
     }
 
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      throw new ClientError('So‘rov ma’lumoti noto‘g‘ri.', 400);
+    }
     const action = body?.action as string;
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 1. LIST USERS
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'list') {
       const buildQuery = (selectExpr: string) => {
         let q = adminClient
@@ -164,6 +169,8 @@ serve(async (req) => {
           q = q.in('role', ['teacher', 'student', 'parent']);
           if (branches.length > 0) {
             q = q.in('branch_id', branches);
+          } else {
+            q = q.eq('id', '00000000-0000-0000-0000-000000000000');
           }
         }
         return q;
@@ -171,7 +178,6 @@ serve(async (req) => {
 
       let { data, error } = await buildQuery('*, teachers(code), students(code), branches(code)');
       if (error) {
-        // Fallback if branches/relations are not yet migrated
         const fallbackRes = await buildQuery('*');
         data = fallbackRes.data;
         error = fallbackRes.error;
@@ -201,12 +207,9 @@ serve(async (req) => {
         };
       });
 
-      return jsonResponse({ success: true, users });
+      return jsonResponse(corsHeaders, { success: true, users });
     }
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 2. CREATE USER (Username + Temporary Password, Email optional)
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'create') {
       const fullName = String(body?.fullName || '').trim();
       const username = normalizeUsername(String(body?.username || ''));
@@ -229,18 +232,21 @@ serve(async (req) => {
           ? body.password.trim()
           : generateTempPassword(10);
 
-      if (!fullName) throw new Error('F.I.O kiritilishi shart.');
+      if (!fullName) throw new ClientError('F.I.O kiritilishi shart.', 400);
       if (!isValidUsername(username)) {
-        throw new Error('Login faqat lotin harflari, raqamlar, nuqta, chiziqcha va _ dan iborat bo‘lishi kerak (3–32 belgi).');
+        throw new ClientError(
+          'Login faqat lotin harflari, raqamlar, nuqta, chiziqcha va _ dan iborat bo‘lishi kerak (3–32 belgi).',
+          400
+        );
       }
-      if (!ALLOWED_ROLES.has(dbRole)) throw new Error('Noto‘g‘ri rol tanlandi.');
+      if (!ALLOWED_ROLES.has(dbRole)) throw new ClientError('Noto‘g‘ri rol tanlandi.', 400);
       if (tempPassword.length < 8) {
-        throw new Error('Vaqtinchalik parol kamida 8 ta belgidan iborat bo‘lishi kerak.');
+        throw new ClientError('Vaqtinchalik parol kamida 8 ta belgidan iborat bo‘lishi kerak.', 400);
       }
 
       const resolvedBranchId = branchId || branchIds[0] || (actorProfile.role === 'manager' ? actorProfile.branch_id : null);
       if (!canActorManage(actorProfile, dbRole, resolvedBranchId)) {
-        return jsonResponse({ success: false, error: 'Ushbu rol yoki filial uchun huquqingiz yetarli emas.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'Ushbu rol yoki filial uchun huquqingiz yetarli emas.' }, 403);
       }
 
       const { data: existingMatches } = await adminClient
@@ -253,7 +259,7 @@ serve(async (req) => {
       );
 
       if (existingUsername) {
-        throw new Error(`"${username}" logini allaqachon band. Boshqa login tanlang.`);
+        throw new ClientError(`"${username}" logini allaqachon band. Boshqa login tanlang.`, 409);
       }
 
       const authEmail =
@@ -266,11 +272,12 @@ serve(async (req) => {
         password: tempPassword,
         email_confirm: true,
         app_metadata: { role: dbRole },
-        user_metadata: { full_name: fullName, username, role: dbRole },
+        user_metadata: { full_name: fullName, username },
       });
 
       if (createAuthErr || !createdAuth?.user) {
-        throw new Error(createAuthErr?.message || 'Auth hisobini yaratib bo‘lmadi.');
+        console.error('[admin-users createUser]', createAuthErr);
+        throw new ClientError('Auth hisobini yaratib bo‘lmadi (email yoki login band bo‘lishi mumkin).', 400);
       }
 
       const { error: profileErr } = await adminClient.from('profiles').upsert({
@@ -291,7 +298,7 @@ serve(async (req) => {
 
       if (profileErr) {
         await adminClient.auth.admin.deleteUser(createdAuth.user.id);
-        throw new Error(profileErr.message);
+        throw profileErr;
       }
 
       try {
@@ -305,10 +312,10 @@ serve(async (req) => {
           branch_id: resolvedBranchId,
         });
       } catch {
-        // ignore if audit_logs not migrated yet
+        // ignore
       }
 
-      return jsonResponse({
+      return jsonResponse(corsHeaders, {
         success: true,
         temporaryPassword: tempPassword,
         user: {
@@ -329,12 +336,11 @@ serve(async (req) => {
       });
     }
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 3. UPDATE USER (Username, Role, Branch, Profile metadata)
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'update') {
       const targetId = String(body?.userId || '').trim();
-      if (!targetId) throw new Error('Foydalanuvchi ID majburiy.');
+      if (!targetId || !UUID_REGEX.test(targetId)) {
+        throw new ClientError('Yaroqli foydalanuvchi ID majburiy.', 400);
+      }
 
       const { data: targetProfile } = await adminClient
         .from('profiles')
@@ -342,9 +348,11 @@ serve(async (req) => {
         .eq('id', targetId)
         .maybeSingle();
 
-      if (!targetProfile) throw new Error('Foydalanuvchi topilmadi.');
+      if (!targetProfile) throw new ClientError('Foydalanuvchi topilmadi.', 404);
 
       const nextRole = body?.dbRole ? String(body.dbRole).trim() : targetProfile.role;
+      if (!ALLOWED_ROLES.has(nextRole)) throw new ClientError('Noto‘g‘ri rol tanlandi.', 400);
+
       const nextBranchId =
         body?.branchId !== undefined
           ? await resolveEntityUuid(adminClient, 'branches', body.branchId)
@@ -354,11 +362,11 @@ serve(async (req) => {
         !canActorManage(actorProfile, targetProfile.role, targetProfile.branch_id) ||
         !canActorManage(actorProfile, nextRole, nextBranchId)
       ) {
-        return jsonResponse({ success: false, error: 'Ushbu foydalanuvchini tahrirlash huquqingiz yo‘q.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'Ushbu foydalanuvchini tahrirlash huquqingiz yo‘q.' }, 403);
       }
 
       if (targetId === actorProfile.id && nextRole !== targetProfile.role) {
-        throw new Error('O‘z rolingizni o‘zgartirishga ruxsat etilmaydi.');
+        throw new ClientError('O‘z rolingizni o‘zgartirishga ruxsat etilmaydi.', 403);
       }
 
       const nextUsername = body?.username
@@ -366,7 +374,7 @@ serve(async (req) => {
         : targetProfile.username;
 
       if (nextUsername && !isValidUsername(nextUsername)) {
-        throw new Error('Login formati noto‘g‘ri (3–32 lotin harfi/raqam/._-).');
+        throw new ClientError('Login formati noto‘g‘ri (3–32 lotin harfi/raqam/._-).', 400);
       }
 
       if (nextUsername && nextUsername !== (targetProfile.username || '').toLowerCase()) {
@@ -379,10 +387,12 @@ serve(async (req) => {
         const dup = (dupMatches || []).find(
           (r: any) => (r.username || '').toLowerCase() === nextUsername
         );
-        if (dup) throw new Error(`"${nextUsername}" logini boshqa foydalanuvchiga biriktirilgan.`);
+        if (dup) throw new ClientError(`"${nextUsername}" logini boshqa foydalanuvchiga biriktirilgan.`, 409);
       }
 
       const nextFullName = body?.fullName !== undefined ? String(body.fullName).trim() : targetProfile.full_name;
+      if (!nextFullName) throw new ClientError('F.I.O bo‘sh bo‘lmasligi kerak.', 400);
+
       const nextBranchIds = Array.isArray(body?.branchIds)
         ? await resolveEntityUuidList(adminClient, 'branches', body.branchIds.filter(Boolean))
         : nextBranchId
@@ -415,11 +425,11 @@ serve(async (req) => {
         })
         .eq('id', targetId);
 
-      if (updErr) throw new Error(updErr.message);
+      if (updErr) throw updErr;
 
       await adminClient.auth.admin.updateUserById(targetId, {
         app_metadata: { role: nextRole },
-        user_metadata: { full_name: nextFullName, username: nextUsername, role: nextRole },
+        user_metadata: { full_name: nextFullName, username: nextUsername },
       });
 
       try {
@@ -436,17 +446,18 @@ serve(async (req) => {
         // ignore
       }
 
-      return jsonResponse({ success: true });
+      return jsonResponse(corsHeaders, { success: true });
     }
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 4. TOGGLE ACTIVE / BLOCK USER
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'toggle_status') {
       const targetId = String(body?.userId || '').trim();
       const isActive = Boolean(body?.isActive);
-      if (!targetId) throw new Error('Foydalanuvchi ID majburiy.');
-      if (targetId === actorProfile.id) throw new Error('O‘z hisobingizni bloklay olmaysiz.');
+      if (!targetId || !UUID_REGEX.test(targetId)) {
+        throw new ClientError('Yaroqli foydalanuvchi ID majburiy.', 400);
+      }
+      if (targetId === actorProfile.id) {
+        throw new ClientError('O‘z hisobingizni bloklay olmaysiz.', 403);
+      }
 
       const { data: targetProfile } = await adminClient
         .from('profiles')
@@ -454,16 +465,16 @@ serve(async (req) => {
         .eq('id', targetId)
         .maybeSingle();
 
-      if (!targetProfile) throw new Error('Foydalanuvchi topilmadi.');
+      if (!targetProfile) throw new ClientError('Foydalanuvchi topilmadi.', 404);
       if (!canActorManage(actorProfile, targetProfile.role, targetProfile.branch_id)) {
-        return jsonResponse({ success: false, error: 'Ushbu foydalanuvchi holatini o‘zgartira olmaysiz.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'Ushbu foydalanuvchi holatini o‘zgartira olmaysiz.' }, 403);
       }
 
       const { error: statusErr } = await adminClient
         .from('profiles')
         .update({ is_active: isActive })
         .eq('id', targetId);
-      if (statusErr) throw new Error(statusErr.message);
+      if (statusErr) throw statusErr;
 
       await adminClient.auth.admin.updateUserById(targetId, {
         ban_duration: isActive ? 'none' : '876000h',
@@ -483,24 +494,23 @@ serve(async (req) => {
         // ignore
       }
 
-      return jsonResponse({ success: true, isActive });
+      return jsonResponse(corsHeaders, { success: true, isActive });
     }
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 5. ADMIN RESET PASSWORD (Without requiring user email)
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'reset_password') {
       const targetId = String(body?.userId || '').trim();
-      if (!targetId) throw new Error('Foydalanuvchi ID majburiy.');
+      if (!targetId || !UUID_REGEX.test(targetId)) {
+        throw new ClientError('Yaroqli foydalanuvchi ID majburiy.', 400);
+      }
 
       const { data: targetProfile } = await adminClient
         .from('profiles')
         .select('*')
         .eq('id', targetId)
         .maybeSingle();
-      if (!targetProfile) throw new Error('Foydalanuvchi topilmadi.');
+      if (!targetProfile) throw new ClientError('Foydalanuvchi topilmadi.', 404);
       if (!canActorManage(actorProfile, targetProfile.role, targetProfile.branch_id)) {
-        return jsonResponse({ success: false, error: 'Parolni tiklash huquqingiz yo‘q.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'Parolni tiklash huquqingiz yo‘q.' }, 403);
       }
 
       const newPassword =
@@ -509,13 +519,13 @@ serve(async (req) => {
           : generateTempPassword(10);
 
       if (newPassword.length < 8) {
-        throw new Error('Yangi parol kamida 8 ta belgidan iborat bo‘lishi kerak.');
+        throw new ClientError('Yangi parol kamida 8 ta belgidan iborat bo‘lishi kerak.', 400);
       }
 
       const { error: resetErr } = await adminClient.auth.admin.updateUserById(targetId, {
         password: newPassword,
       });
-      if (resetErr) throw new Error(resetErr.message);
+      if (resetErr) throw resetErr;
 
       await adminClient
         .from('profiles')
@@ -536,32 +546,33 @@ serve(async (req) => {
         // ignore
       }
 
-      return jsonResponse({ success: true, temporaryPassword: newPassword });
+      return jsonResponse(corsHeaders, { success: true, temporaryPassword: newPassword });
     }
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // 6. DELETE USER
-    // ───────────────────────────────────────────────────────────────────────────
     if (action === 'delete') {
       const targetId = String(body?.userId || '').trim();
-      if (!targetId) throw new Error('Foydalanuvchi ID majburiy.');
-      if (targetId === actorProfile.id) throw new Error('O‘zingizni o‘chira olmaysiz.');
+      if (!targetId || !UUID_REGEX.test(targetId)) {
+        throw new ClientError('Yaroqli foydalanuvchi ID majburiy.', 400);
+      }
+      if (targetId === actorProfile.id) {
+        throw new ClientError('O‘zingizni o‘chira olmaysiz.', 403);
+      }
 
       const { data: targetProfile } = await adminClient
         .from('profiles')
         .select('*')
         .eq('id', targetId)
         .maybeSingle();
-      if (!targetProfile) throw new Error('Foydalanuvchi topilmadi.');
+      if (!targetProfile) throw new ClientError('Foydalanuvchi topilmadi.', 404);
       if (targetProfile.role === 'super_admin' && actorProfile.role !== 'super_admin') {
-        return jsonResponse({ success: false, error: 'Super Adminni o‘chirib bo‘lmaydi.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'Super Adminni o‘chirib bo‘lmaydi.' }, 403);
       }
       if (!canActorManage(actorProfile, targetProfile.role, targetProfile.branch_id)) {
-        return jsonResponse({ success: false, error: 'O‘chirish huquqingiz yo‘q.' }, 403);
+        return jsonResponse(corsHeaders, { success: false, error: 'O‘chirish huquqingiz yo‘q.' }, 403);
       }
 
       const { error: delErr } = await adminClient.auth.admin.deleteUser(targetId);
-      if (delErr) throw new Error(delErr.message);
+      if (delErr) throw delErr;
 
       try {
         await adminClient.from('audit_logs').insert({
@@ -577,14 +588,12 @@ serve(async (req) => {
         // ignore
       }
 
-      return jsonResponse({ success: true });
+      return jsonResponse(corsHeaders, { success: true });
     }
 
-    return jsonResponse({ success: false, error: 'Noma’lum amal turi.' }, 400);
-  } catch (err: any) {
-    return jsonResponse(
-      { success: false, error: err?.message || 'Foydalanuvchilarni boshqarishda xatolik.' },
-      400
-    );
+    return jsonResponse(corsHeaders, { success: false, error: 'Noma’lum amal turi.' }, 400);
+  } catch (err: unknown) {
+    const safe = toSafeClientError(err, 'Foydalanuvchilarni boshqarishda server xatosi.');
+    return jsonResponse(corsHeaders, { success: false, error: safe.message }, safe.status);
   }
 });

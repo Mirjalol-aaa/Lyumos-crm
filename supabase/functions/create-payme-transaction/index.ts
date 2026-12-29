@@ -3,13 +3,18 @@
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.2';
+import {
+  ClientError,
+  getCorsHeaders,
+  isValidReturnUrl,
+  toSafeClientError,
+} from '../_shared/security.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -50,23 +55,35 @@ serve(async (req) => {
       );
     }
 
-    const supabaseClient = createClient(supabaseUrl, serviceRoleKey);
-    const { studentId, amount, academicMonth, returnUrl } = await req.json();
-
-    if (!studentId || !amount || Number(amount) <= 0) {
-      throw new Error('O‘quvchi identifikatori va musbat to‘lov summasi majburiy.');
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      throw new ClientError('So‘rov ma’lumoti noto‘g‘ri.', 400);
     }
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(studentId));
-    let resolvedStudentUuid = studentId;
-    if (!isUuid) {
+    const { studentId, amount, academicMonth, returnUrl } = body || {};
+    const parsedAmount = Number(amount);
+
+    if (!studentId || !Number.isFinite(parsedAmount) || parsedAmount < 1000 || parsedAmount > 500_000_000) {
+      throw new ClientError('To‘lov summasi 1 000 so‘mdan 500 000 000 so‘mgacha bo‘lishi kerak.', 400);
+    }
+
+    if (returnUrl && !isValidReturnUrl(returnUrl, req)) {
+      throw new ClientError('Qaytish manzili (returnUrl) ruxsat etilmagan.', 400);
+    }
+
+    const supabaseClient = createClient(supabaseUrl, serviceRoleKey);
+
+    let resolvedStudentUuid = String(studentId).trim();
+    if (!UUID_REGEX.test(resolvedStudentUuid)) {
       const { data: studentRow } = await supabaseClient
         .from('students')
         .select('id')
-        .eq('code', String(studentId))
+        .eq('code', resolvedStudentUuid)
         .maybeSingle();
       if (!studentRow?.id) {
-        throw new Error(`O‘quvchi bazada topilmadi: ${studentId}`);
+        throw new ClientError('O‘quvchi bazada topilmadi.', 404);
       }
       resolvedStudentUuid = studentRow.id;
     }
@@ -97,14 +114,15 @@ serve(async (req) => {
       );
     }
 
+    const cleanAmount = Math.round(parsedAmount);
     const { data: tx, error: txError } = await supabaseClient
       .from('payment_transactions')
       .insert({
         student_id: resolvedStudentUuid,
         provider: 'payme',
-        amount: Math.round(Number(amount)),
+        amount: cleanAmount,
         currency: 'UZS',
-        academic_month: academicMonth || 'Current',
+        academic_month: String(academicMonth || 'Current').slice(0, 32),
         status: 'pending',
       })
       .select()
@@ -112,7 +130,7 @@ serve(async (req) => {
 
     if (txError) throw txError;
 
-    const amountInTiyin = Math.round(Number(amount) * 100);
+    const amountInTiyin = cleanAmount * 100;
     const returnWithTx = returnUrl ? `${returnUrl}?tx=${tx.id}` : '';
     const paramsStr = `m=${merchantId};ac.transaction_id=${tx.id};ac.student_id=${resolvedStudentUuid};a=${amountInTiyin};c=${encodeURIComponent(returnWithTx)}`;
     const base64Params = btoa(paramsStr);
@@ -129,12 +147,13 @@ serve(async (req) => {
         status: 200,
       }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const safe = toSafeClientError(err, 'Payme tranzaksiyasini yaratishda xatolik yuz berdi.');
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Transaction error' }),
+      JSON.stringify({ success: false, error: safe.message }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 400,
+        status: safe.status,
       }
     );
   }

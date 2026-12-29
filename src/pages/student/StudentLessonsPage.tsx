@@ -2,6 +2,7 @@ import React from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import {
+  AlertCircle,
   PlayCircle,
   FileText,
   Calendar,
@@ -14,10 +15,24 @@ export const StudentLessonsPage: React.FC = () => {
   const { students, groups } = useCRM();
   const { activeStudentId, lessons } = useLMS();
 
-  const currentStudent = students.find(s => s.id === activeStudentId) || students[0];
-  const myGroup = groups.find(g => g.id === currentStudent?.groupId);
+  const currentStudent = students.find((s) => s.id === activeStudentId) || null;
+  const myGroup = groups.find((g) => g.id === currentStudent?.groupId);
 
-  const myLessons = lessons.filter(l => l.groupId === currentStudent?.groupId);
+  if (!currentStudent) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">O‘quvchi profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Dars yozuvlarini ko‘rish uchun hisobingizga o‘quvchi profili (`student_id`) bog‘langan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const myLessons = lessons.filter((l) => l.groupId === currentStudent.groupId);
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">

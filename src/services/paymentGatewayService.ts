@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import confetti from 'canvas-confetti';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { buildSafePaymentReturnBase } from '../lib/authUtils';
 
 export type PaymentProvider = 'payme' | 'click' | 'cash';
 
@@ -72,7 +73,10 @@ export async function initiateOnlinePayment(params: PaymentInitiateParams): Prom
     };
   }
 
-  const returnBase = `${window.location.origin}/#/payment/success`;
+  const returnBase = buildSafePaymentReturnBase(
+    window.location.origin,
+    window.location.pathname
+  );
   const functionName =
     params.provider === 'payme' ? 'create-payme-transaction' : 'create-click-invoice';
 

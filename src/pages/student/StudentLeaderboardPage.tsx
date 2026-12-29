@@ -2,6 +2,7 @@ import React from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import {
+  AlertCircle,
   Trophy,
   Medal,
   Award,
@@ -15,10 +16,24 @@ export const StudentLeaderboardPage: React.FC = () => {
   const { students, groups } = useCRM();
   const { activeStudentId, getLeaderboard } = useLMS();
 
-  const currentStudent = students.find(s => s.id === activeStudentId) || students[0];
-  const myGroup = groups.find(g => g.id === currentStudent?.groupId);
+  const currentStudent = students.find((s) => s.id === activeStudentId) || null;
+  const myGroup = groups.find((g) => g.id === currentStudent?.groupId);
 
-  const leaderboard = getLeaderboard(currentStudent?.groupId);
+  if (!currentStudent) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">O‘quvchi profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Reyting natijalarini ko‘rish uchun hisobingizga o‘quvchi profili (`student_id`) bog‘langan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const leaderboard = getLeaderboard(currentStudent.groupId);
 
   const top1 = leaderboard[0];
   const top2 = leaderboard[1];

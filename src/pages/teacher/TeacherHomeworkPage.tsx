@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import { HomeworkTask, HomeworkSubmission } from '../../types/lms';
+import { showToast } from '../../components/common/Toast';
 import { Card, CardHeader, CardContent } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -33,8 +34,12 @@ export const TeacherHomeworkPage: React.FC = () => {
     gradeSubmission,
   } = useLMS();
 
-  const currentTeacher = teachers.find(t => t.id === activeTeacherId) || teachers[0];
-  const myGroups = groups.filter(g => g.teacherId === currentTeacher?.id);
+  const currentTeacher = teachers.find((t) => t.id === activeTeacherId) || null;
+  const myGroups = useMemo(
+    () => (currentTeacher ? groups.filter((g) => g.teacherId === currentTeacher.id) : []),
+    [groups, currentTeacher]
+  );
+  const myGroupIds = useMemo(() => new Set(myGroups.map((g) => g.id)), [myGroups]);
 
   const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'submissions' | 'tasks'>('submissions');
@@ -43,9 +48,16 @@ export const TeacherHomeworkPage: React.FC = () => {
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskDesc, setNewTaskDesc] = useState('');
-  const [newTaskGroupId, setNewTaskGroupId] = useState(myGroups[0]?.id || '');
+  const [newTaskGroupId, setNewTaskGroupId] = useState('');
   const [newTaskMaxScore, setNewTaskMaxScore] = useState(100);
   const [newTaskDeadline, setNewTaskDeadline] = useState('');
+  const [isCreatingTask, setIsCreatingTask] = useState(false);
+
+  useEffect(() => {
+    if ((!newTaskGroupId || !myGroupIds.has(newTaskGroupId)) && myGroups[0]?.id) {
+      setNewTaskGroupId(myGroups[0].id);
+    }
+  }, [myGroups, myGroupIds, newTaskGroupId]);
 
   // Fast-Grading Studio State
   const [gradingSubmission, setGradingSubmission] = useState<HomeworkSubmission | null>(null);
@@ -61,9 +73,22 @@ export const TeacherHomeworkPage: React.FC = () => {
     '⚠️ Asosiy talablar bajarilgan, lekin formatlash va xulosaga ko‘proq e’tibor bering.',
   ];
 
-  // Submissions filtered
-  const mySubmissions = submissions.filter(sub => {
-    if (selectedGroupId !== 'all' && sub.groupId !== selectedGroupId) return false;
+  // Filter tasks & submissions strictly to this teacher's groups/tasks
+  const myTasks = useMemo(() => {
+    if (!currentTeacher) return [];
+    return homeworkTasks.filter((t) => {
+      const belongs = t.teacherId === currentTeacher.id || myGroupIds.has(t.groupId);
+      if (!belongs) return false;
+      if (selectedGroupId !== 'all' && t.groupId !== selectedGroupId) return false;
+      return true;
+    });
+  }, [currentTeacher, homeworkTasks, myGroupIds, selectedGroupId]);
+
+  const myTaskIds = useMemo(() => new Set(myTasks.map((t) => t.id)), [myTasks]);
+
+  const mySubmissions = submissions.filter((sub) => {
+    if (!myTaskIds.has(sub.taskId)) return false;
+    if (selectedGroupId !== 'all' && sub.groupId && sub.groupId !== selectedGroupId) return false;
     return true;
   });
 
@@ -72,21 +97,51 @@ export const TeacherHomeworkPage: React.FC = () => {
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
+    if (!newTaskTitle.trim() || !newTaskGroupId || !currentTeacher || isCreatingTask) return;
 
-    await addHomeworkTask({
-      title: newTaskTitle.trim(),
-      description: newTaskDesc.trim(),
-      groupId: newTaskGroupId,
-      teacherId: currentTeacher?.id || 'TCH-1001',
-      maxScore: newTaskMaxScore,
-      deadline: newTaskDeadline || undefined,
-    });
+    setIsCreatingTask(true);
+    try {
+      await addHomeworkTask({
+        title: newTaskTitle.trim(),
+        description: newTaskDesc.trim(),
+        groupId: newTaskGroupId,
+        teacherId: currentTeacher.id,
+        maxScore: Math.max(1, Number(newTaskMaxScore) || 100),
+        deadline: newTaskDeadline || undefined,
+      });
 
-    setIsNewTaskModalOpen(false);
-    setNewTaskTitle('');
-    setNewTaskDesc('');
+      showToast({
+        type: 'success',
+        title: 'Vazifa yaratildi',
+        message: `${newTaskTitle.trim()} bazaga saqlandi.`,
+      });
+      setIsNewTaskModalOpen(false);
+      setNewTaskTitle('');
+      setNewTaskDesc('');
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Vazifa saqlanmadi',
+        message: err instanceof Error ? err.message : 'Xatolik yuz berdi.',
+      });
+    } finally {
+      setIsCreatingTask(false);
+    }
   };
+
+  if (!currentTeacher) {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-10">
+        <div className="bg-white border border-[#E7E1D8] rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-9 h-9 text-[#C89B3C] mx-auto" />
+          <h2 className="text-lg font-bold text-[#1F2937]">Ustoz profili biriktirilmagan</h2>
+          <p className="text-sm text-[#667085] max-w-md mx-auto">
+            Uyga vazifa berish va baholash uchun hisobingizga `teacher_id` biriktirilgan bo‘lishi kerak.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const handleOpenGradingStudio = (sub: HomeworkSubmission) => {
     setGradingSubmission(sub);
@@ -174,7 +229,7 @@ export const TeacherHomeworkPage: React.FC = () => {
                 : 'bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
             }`}
           >
-            Mavjud Vazifalar ({homeworkTasks.length})
+            Mavjud Vazifalar ({myTasks.length})
           </button>
         </div>
 
@@ -305,7 +360,7 @@ export const TeacherHomeworkPage: React.FC = () => {
       {/* TAB 2: TASKS LIST */}
       {activeTab === 'tasks' && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {homeworkTasks.map((task) => {
+          {myTasks.map((task) => {
             const taskSubmissionsCount = submissions.filter(s => s.taskId === task.id).length;
 
             return (
@@ -552,8 +607,8 @@ export const TeacherHomeworkPage: React.FC = () => {
                 >
                   Bekor qilish
                 </Button>
-                <Button type="submit" variant="primary">
-                  Vazifani E’lon Qilish
+                <Button type="submit" variant="primary" disabled={isCreatingTask || !newTaskGroupId}>
+                  {isCreatingTask ? 'Saqlanmoqda...' : 'Vazifani E’lon Qilish'}
                 </Button>
               </div>
             </form>

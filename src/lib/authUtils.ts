@@ -223,3 +223,54 @@ export function isBrowserSafeSupabaseKey(rawKey?: string | null): {
 
   return { ok: true, kind: 'other' };
 }
+
+const DEFAULT_CORS_ORIGINS = [
+  'https://mirjalol-aaa.github.io',
+  'https://lyumos-crm.vercel.app',
+  'https://lumosuz.vercel.app',
+];
+
+export function isAllowedCorsOrigin(
+  origin: string | null | undefined,
+  extraOrigins: string[] = []
+): boolean {
+  if (!origin) return false;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  const allowlist = new Set([...DEFAULT_CORS_ORIGINS, ...extraOrigins]);
+  if (allowlist.has(normalized)) return true;
+
+  try {
+    const parsed = new URL(normalized);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function buildSafePaymentReturnBase(origin: string, pathname: string): string {
+  const cleanOrigin = origin.trim().replace(/\/+$/, '');
+  const strippedIndex = (pathname || '/').trim().replace(/\/index\.html$/i, '');
+  const cleanPath = strippedIndex.startsWith('/') ? strippedIndex : `/${strippedIndex}`;
+  const normalizedPath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`;
+  return `${cleanOrigin}${normalizedPath}#/payment/success`;
+}
+
+export function buildClickSignInput(params: {
+  clickTransId: string;
+  serviceId: string;
+  secretKey: string;
+  merchantTransId: string;
+  merchantPrepareId?: string;
+  amountStr: string;
+  actionStr: string;
+  signTime: string;
+  action: number;
+}): string {
+  if (params.action === 1) {
+    return `${params.clickTransId}${params.serviceId}${params.secretKey}${params.merchantTransId}${params.merchantPrepareId || ''}${params.amountStr}${params.actionStr}${params.signTime}`;
+  }
+  return `${params.clickTransId}${params.serviceId}${params.secretKey}${params.merchantTransId}${params.amountStr}${params.actionStr}${params.signTime}`;
+}

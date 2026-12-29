@@ -442,6 +442,29 @@ function AppContentRouter() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  const isLoginHash =
+    currentHash === '#/login' ||
+    currentHash === '#/auth' ||
+    currentHash === '#/signin' ||
+    currentHash === '#/admin-login' ||
+    currentHash === '#/student-login';
+
+  // Must run unconditionally before early returns to keep React hook order stable across sign-in
+  useEffect(() => {
+    if (!currentUser || !isLoginHash) return;
+    const targetHash =
+      currentRole === 'teacher'
+        ? '#/teacher'
+        : currentRole === 'student'
+        ? '#/student-portal'
+        : currentRole === 'parent'
+        ? '#/parent'
+        : '#/dashboard';
+    if (window.location.hash.toLowerCase() !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, [currentUser, currentRole, isLoginHash]);
+
   // 1. Payment Callback Pages
   if (currentHash.includes('payment/success')) {
     return (
@@ -520,29 +543,6 @@ function AppContentRouter() {
     }
   }
 
-  // Redirect already authenticated users visiting login hashes straight into their portal
-  const isLoginHash =
-    currentHash === '#/login' ||
-    currentHash === '#/auth' ||
-    currentHash === '#/signin' ||
-    currentHash === '#/admin-login' ||
-    currentHash === '#/student-login';
-
-  useEffect(() => {
-    if (!currentUser || !isLoginHash) return;
-    const targetHash =
-      currentRole === 'teacher'
-        ? '#/teacher'
-        : currentRole === 'student'
-        ? '#/student-portal'
-        : currentRole === 'parent'
-        ? '#/parent'
-        : '#/dashboard';
-    if (window.location.hash.toLowerCase() !== targetHash) {
-      window.location.hash = targetHash;
-    }
-  }, [currentUser, currentRole, isLoginHash]);
-
   // 3. Authenticated Internal Portal
   if (currentUser && (isPortalRoute || isLoginHash)) {
     return (
@@ -576,10 +576,11 @@ function AppContentRouter() {
 
 function TelegramBotPoller() {
   const { settings, students, groups } = useCRM();
+  const { currentUser } = useLMS();
 
   useEffect(() => {
     const token = settings.telegramBotToken;
-    if (!token) return;
+    if (!token || currentUser?.role !== 'admin') return;
 
     let isSubscribed = true;
 
@@ -592,7 +593,7 @@ function TelegramBotPoller() {
           centerName: settings.centerName,
           centerPhone: settings.phone,
         });
-      } catch (e) {
+      } catch {
         // silent
       }
     };
@@ -609,7 +610,7 @@ function TelegramBotPoller() {
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [settings.telegramBotToken, settings.centerName, settings.phone, students, groups]);
+  }, [currentUser?.role, settings.telegramBotToken, settings.centerName, settings.phone, students, groups]);
 
   return null;
 }

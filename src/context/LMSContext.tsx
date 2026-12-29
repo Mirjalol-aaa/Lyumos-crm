@@ -243,10 +243,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (typeof authUser.app_metadata?.role === 'string'
             ? authUser.app_metadata.role
             : undefined) ||
-          (typeof authUser.user_metadata?.role === 'string'
-            ? authUser.user_metadata.role
-            : undefined) ||
-          (authUser.id === LEGACY_ADMIN_UUID ? 'super_admin' : undefined);
+          (!profile && authUser.id === LEGACY_ADMIN_UUID ? 'super_admin' : undefined);
 
         const dbRole = normalizeDbRole(rawRole);
         const portalRole = resolvePortalRole(dbRole);
@@ -282,19 +279,8 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? (profile as any).students[0]
           : (profile as any)?.students;
 
-        const teacherId =
-          teacherJoin?.code ||
-          profile?.teacher_id ||
-          (typeof authUser.user_metadata?.teacher_id === 'string'
-            ? authUser.user_metadata.teacher_id
-            : undefined);
-
-        const studentId =
-          studentJoin?.code ||
-          profile?.student_id ||
-          (typeof authUser.user_metadata?.student_id === 'string'
-            ? authUser.user_metadata.student_id
-            : undefined);
+        const teacherId = teacherJoin?.code || profile?.teacher_id || undefined;
+        const studentId = studentJoin?.code || profile?.student_id || undefined;
 
         let studentIds: string[] | undefined = studentId ? [studentId] : undefined;
         if (Array.isArray(profile?.student_ids) && profile.student_ids.length > 0) {

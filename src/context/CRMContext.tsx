@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useEffect,
   useCallback,
+  useRef,
 } from 'react';
 
 import {
@@ -527,7 +528,7 @@ export const CRMProvider: React.FC<{
       currencySymbol: 'so‘m',
       academicYear: '2025 - 2026',
       language: 'uz',
-      theme: (savedTheme as 'light' | 'dark' | 'system') || 'dark',
+      theme: (savedTheme as 'light' | 'dark' | 'system') || 'light',
       enableSmsNotifications: true,
       autoRemindUnpaid: true,
       discountPolicyMax: 20,
@@ -545,7 +546,7 @@ export const CRMProvider: React.FC<{
   });
 
   useEffect(() => {
-    const activeTheme = settings.theme || 'dark';
+    const activeTheme = settings.theme || 'light';
     try {
       localStorage.setItem('lumos_theme', activeTheme);
     } catch {
@@ -830,8 +831,14 @@ export const CRMProvider: React.FC<{
     setError(null);
   }, []);
 
-  const refreshData =
-    useCallback(async () => {
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+
+  const refreshData = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const task = (async () => {
       setIsLoading(true);
       setError(null);
 
@@ -846,7 +853,6 @@ export const CRMProvider: React.FC<{
       try {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!sessionData?.session?.user) {
-          // Unauthenticated public visitor: keep private CRM collections empty
           clearPrivateData();
           return;
         }
@@ -859,9 +865,7 @@ export const CRMProvider: React.FC<{
           }
         }
 
-        const data =
-          await fetchAllCrmData();
-
+        const data = await fetchAllCrmData();
         if (data) {
           applyCrmData(data);
         }
@@ -876,8 +880,17 @@ export const CRMProvider: React.FC<{
         setIsInitialized(true);
         setIsLoading(false);
       }
+    })();
 
-    }, [applyCrmData, clearPrivateData]);
+    refreshInFlightRef.current = task;
+    try {
+      await task;
+    } finally {
+      if (refreshInFlightRef.current === task) {
+        refreshInFlightRef.current = null;
+      }
+    }
+  }, [applyCrmData, clearPrivateData]);
 
 
   // ───────────────────────────────────────────────────────────────────────────
