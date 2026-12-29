@@ -1,0 +1,715 @@
+import{d as Z,j as e,p as V,L as ee,C as re,N as ne,an as te,w as M,ao as ae,O as se,k as j,Q as $,W as le,Y as K,m as L,n as U}from"./index-BRn3uGcW.js";import{b as c}from"./vendor-charts-DNtThECR.js";import"./vendor-export-bL1p6LmG.js";import"./vendor-supabase-BLTfs_0E.js";const G=["Present","Absent","Late","Excused"],u={Present:{label:"Keldi",icon:"🟢"},Absent:{label:"Kelmagan",icon:"🔴"},Late:{label:"Kechikdi",icon:"🟡"},Excused:{label:"Sababli",icon:"🔵"}},me=()=>{const{groups:x,students:v,attendanceRecords:S,saveAttendance:Y,settings:a}=Z(),[b,A]=c.useState(""),[m,O]=c.useState(new Date().toISOString().split("T")[0]),[i,p]=c.useState({}),[y,g]=c.useState(!1),[C,T]=c.useState(!1),[B,P]=c.useState(null),[E,D]=c.useState(!1),[w,f]=c.useState(null);c.useEffect(()=>{if(x.length===0)return;const r=x.some(n=>n.id===b);(!b||!r)&&A(x[0].id)},[x,b]);const l=c.useMemo(()=>x.find(r=>r.id===b),[x,b]),s=c.useMemo(()=>l?v.filter(r=>r.groupId===l.id):[],[v,l]);c.useEffect(()=>{if(!l){p({});return}const r={};s.forEach(n=>{const t=S.find(o=>o.studentId===n.id&&o.date===m);r[n.id]=(t==null?void 0:t.status)??"Present"}),p(r),g(!1)},[l,s,m,S]);const q=(r,n)=>{p(t=>({...t,[r]:n})),g(!1)},R=()=>{const r={};s.forEach(n=>{r[n.id]="Present"}),p(r),g(!1)},_=async()=>{if(!l||s.length===0)return;const r=s.map(n=>({date:m,groupId:l.id,studentId:n.id,studentName:n.fullName,status:i[n.id]??"Present"}));try{if(await Y(r),a.enableTelegramAttendance&&a.telegramBotToken&&a.telegramChatId){const n=s.filter(t=>(i[t.id]??"Present")==="Absent");for(const t of n){const o=$({studentName:t.fullName,groupName:l.name,date:m,status:"Absent",centerPhone:a.phone,centerName:a.centerName});j(a.telegramBotToken,a.telegramChatId,o).catch(d=>console.warn("Telegram attendance alert error:",d))}}if(a.enableSmsAttendance&&(a.eskizToken||a.eskizEmail)){const n=s.filter(t=>(i[t.id]??"Present")==="Absent");for(const t of n){const o=t.parentPhone||t.phone;if(o){const d=K({studentName:t.fullName,groupName:l.name,date:m,status:"Absent",centerPhone:a.phone,centerName:a.centerName});L({phone:o,message:d,token:a.eskizToken,email:a.eskizEmail,password:a.eskizPassword,from:a.eskizFrom}).catch(h=>console.warn("Eskiz SMS attendance alert error:",h))}}}g(!0),U({type:"success",title:"Davomat saqlandi",message:`${l.name} (${m}) uchun ${r.length} nafar o‘quvchi davomati bazaga yozildi.`}),window.setTimeout(()=>{g(!1)},2500)}catch(n){U({type:"error",title:"Davomat saqlanmadi",message:n instanceof Error?n.message:"Bazaga saqlashda xatolik yuz berdi."})}},N=s.filter(r=>(i[r.id]??"Present")==="Present").length,z=s.filter(r=>i[r.id]==="Absent").length,F=s.filter(r=>i[r.id]==="Late").length,H=s.filter(r=>i[r.id]==="Excused").length,J=s.length>0?(N/s.length*100).toFixed(1):"0.0",X=async()=>{if(!l||s.length===0)return;T(!0);const r=s.filter(t=>(i[t.id]??"Present")==="Absent");s.filter(t=>(i[t.id]??"Present")==="Late");const n=se({groupName:l.name,teacherName:l.subject||"Ustoz",date:m,totalStudents:s.length,presentCount:N,absentCount:z,lateCount:F});if(a.telegramBotToken&&a.telegramChatId){await j(a.telegramBotToken,a.telegramChatId,n);for(const t of r){const o=$({studentName:t.fullName,groupName:l.name,date:m,status:"Absent",centerPhone:a.phone,centerName:a.centerName});await j(a.telegramBotToken,a.telegramChatId,o)}P(r.length+1),setTimeout(()=>P(null),4e3)}else window.open(le(n),"_blank");T(!1)},Q=async()=>{if(!l||s.length===0)return;const r=s.filter(d=>(i[d.id]??"Present")==="Absent"),n=s.filter(d=>(i[d.id]??"Present")==="Late"),t=[...r,...n];if(t.length===0){f(0),setTimeout(()=>f(null),3500);return}D(!0);let o=0;for(const d of t){const h=d.parentPhone||d.phone;if(h){const k=(i[d.id]??"Present")==="Absent",W=K({studentName:d.fullName,groupName:l.name,date:m,status:k?"Absent":"Late",centerPhone:a.phone,centerName:a.centerName});await L({phone:h,message:W,token:a.eskizToken,email:a.eskizEmail,password:a.eskizPassword,from:a.eskizFrom}),o++}}f(o),setTimeout(()=>f(null),4e3),D(!1)},I=(r,n)=>{if(!(n===r))return`
+        border
+        border-slate-200/70
+        bg-slate-100
+        text-slate-500
+
+        hover:bg-slate-200
+        hover:text-slate-700
+
+        dark:border-slate-700
+        dark:bg-slate-800
+        dark:text-slate-400
+        dark:hover:bg-slate-700
+        dark:hover:text-white
+      `;switch(r){case"Present":return`
+          border
+          border-emerald-600
+          bg-emerald-600
+          text-white
+          shadow-sm
+          shadow-emerald-600/20
+        `;case"Absent":return`
+          border
+          border-rose-600
+          bg-rose-600
+          text-white
+          shadow-sm
+          shadow-rose-600/20
+        `;case"Late":return`
+          border
+          border-amber-500
+          bg-amber-500
+          text-white
+          shadow-sm
+          shadow-amber-500/20
+        `;default:return`
+          border
+          border-[#5A0B1C]
+          bg-[#5A0B1C]
+          text-white
+          shadow-sm
+          shadow-[#5A0B1C]/20
+        `}};return e.jsxs("div",{className:`\r
+        mx-auto\r
+        w-full\r
+        max-w-7xl\r
+        space-y-4\r
+        px-3\r
+        py-4\r
+\r
+        sm:space-y-5\r
+        sm:px-5\r
+        sm:py-5\r
+\r
+        lg:space-y-6\r
+        lg:px-6\r
+        lg:py-6\r
+\r
+        xl:px-8\r
+        xl:py-8\r
+      `,children:[e.jsxs("div",{className:`\r
+          flex\r
+          flex-col\r
+          gap-4\r
+\r
+          sm:flex-row\r
+          sm:items-center\r
+          sm:justify-between\r
+        `,children:[e.jsxs("div",{className:`\r
+            min-w-0\r
+          `,children:[e.jsx("h1",{className:`\r
+              text-xl\r
+              font-black\r
+              tracking-tight\r
+              text-slate-900\r
+\r
+              dark:text-white\r
+\r
+              sm:text-2xl\r
+            `,children:"Davomat Nazorati & Jurnali"}),e.jsx("p",{className:`\r
+              mt-1\r
+              text-[11px]\r
+              leading-relaxed\r
+              text-slate-500\r
+\r
+              sm:text-xs\r
+            `,children:"Guruhlar va dars sanalari bo‘yicha o‘quvchilar davomatini yuritish hamda tasdiqlash."})]}),e.jsxs("div",{className:"flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto",children:[e.jsxs("button",{type:"button",onClick:X,disabled:!l||s.length===0||C,className:`\r
+              flex w-full sm:w-auto\r
+              cursor-pointer\r
+              items-center\r
+              justify-center\r
+              gap-2\r
+              rounded-xl\r
+              border border-[#5A0B1C]/20\r
+              bg-[#FAF0F2]\r
+              hover:bg-[#F3E2E6]\r
+              dark:border-[#5A0B1C]/40\r
+              dark:bg-[#5A0B1C]/20\r
+              dark:hover:bg-[#5A0B1C]/30\r
+              active:scale-[0.98]\r
+              px-4 py-2.5\r
+              text-xs\r
+              font-bold\r
+              text-[#5A0B1C]\r
+              dark:text-[#D9A62E]\r
+              transition-all\r
+              shadow-sm\r
+              disabled:cursor-not-allowed\r
+              disabled:opacity-50\r
+            `,title:"Davomat hisobotini va kelmaganlar xabarini Telegramga yuborish",children:[e.jsx(V,{className:"h-4 w-4 shrink-0 text-[#5A0B1C] dark:text-[#D9A62E]"}),e.jsx("span",{children:C?"Yuborilmoqda...":B!==null?`Yuborildi! (${B} ta)`:"Telegramga Xabar"})]}),e.jsxs("button",{type:"button",onClick:Q,disabled:!l||s.length===0||E,className:`\r
+              flex w-full sm:w-auto\r
+              cursor-pointer\r
+              items-center\r
+              justify-center\r
+              gap-2\r
+              rounded-xl\r
+              border border-emerald-500/30\r
+              bg-emerald-500/10\r
+              hover:bg-emerald-500/20\r
+              active:scale-[0.98]\r
+              px-4 py-2.5\r
+              text-xs\r
+              font-bold\r
+              text-emerald-700\r
+              dark:text-emerald-400\r
+              transition-all\r
+              shadow-sm\r
+              disabled:cursor-not-allowed\r
+              disabled:opacity-50\r
+            `,title:"Kelmagan va kechikkan o‘quvchilar ota-onalariga SMS ogohlantirish yuborish",children:[e.jsx(ee,{className:"h-4 w-4 shrink-0 text-emerald-500"}),e.jsx("span",{children:E?"SMS Yuborilmoqda...":w!==null?w===0?"Barcha qatnashgan":`SMS Yuborildi! (${w} ta)`:"SMSga Xabar"})]}),e.jsx("button",{type:"button",onClick:_,disabled:!l||s.length===0,className:`
+              flex w-full
+              items-center
+              justify-center
+              gap-2
+              rounded-xl
+              px-5 py-2.5
+              text-xs
+              font-bold
+              text-white
+              shadow-lg
+              transition-all
+
+              active:scale-[0.98]
+
+              sm:w-auto
+
+              ${y?`
+                    bg-emerald-600
+                    shadow-emerald-500/20
+                  `:`
+                    bg-gradient-to-r from-amber-500 to-amber-600
+                    shadow-amber-500/20
+
+                    hover:from-amber-600 hover:to-amber-700
+                  `}
+
+              ${!l||s.length===0?`
+                    cursor-not-allowed
+                    opacity-50
+                  `:`
+                    cursor-pointer
+                  `}
+            `,children:y?e.jsxs(e.Fragment,{children:[e.jsx(re,{className:`\r
+                    h-4 w-4\r
+                    shrink-0\r
+                  `}),"Saqlandi ✓"]}):e.jsxs(e.Fragment,{children:[e.jsx(ne,{className:`\r
+                    h-4 w-4\r
+                    shrink-0\r
+                  `}),"Davomatni Saqlash"]})})]})]}),e.jsx("div",{className:`\r
+          rounded-2xl\r
+          border\r
+          border-slate-200/60\r
+          bg-white\r
+          p-4\r
+          shadow-sm\r
+\r
+          dark:border-slate-800\r
+          dark:bg-slate-900\r
+\r
+          sm:p-5\r
+        `,children:e.jsxs("div",{className:`\r
+            flex\r
+            flex-col\r
+            gap-4\r
+\r
+            lg:flex-row\r
+            lg:items-end\r
+            lg:justify-between\r
+          `,children:[e.jsxs("div",{className:`\r
+              grid\r
+              w-full\r
+              grid-cols-1\r
+              gap-3\r
+\r
+              sm:grid-cols-2\r
+\r
+              lg:max-w-2xl\r
+            `,children:[e.jsxs("div",{className:`\r
+                min-w-0\r
+              `,children:[e.jsx("label",{className:`\r
+                  mb-1.5\r
+                  block\r
+                  text-[10px]\r
+                  font-bold\r
+                  uppercase\r
+                  tracking-wider\r
+                  text-slate-400\r
+                `,children:"Guruhni Tanlang"}),e.jsx("select",{value:b,onChange:r=>A(r.target.value),className:`\r
+                  h-10\r
+                  w-full\r
+                  cursor-pointer\r
+                  rounded-xl\r
+                  border\r
+                  border-slate-200/80\r
+                  bg-slate-50\r
+                  px-3.5\r
+                  text-xs\r
+                  font-bold\r
+                  text-slate-900\r
+                  outline-none\r
+                  transition-all\r
+\r
+                  focus:border-[#5A0B1C]\r
+                  focus:ring-2\r
+                  focus:ring-[#5A0B1C]/15\r
+\r
+                  dark:border-slate-700\r
+                  dark:bg-slate-800\r
+                  dark:text-white\r
+                `,children:x.map(r=>e.jsxs("option",{value:r.id,children:[r.name," — ",r.teacherName]},r.id))})]}),e.jsxs("div",{children:[e.jsx("label",{className:`\r
+                  mb-1.5\r
+                  block\r
+                  text-[10px]\r
+                  font-bold\r
+                  uppercase\r
+                  tracking-wider\r
+                  text-slate-400\r
+                `,children:"Dars Sanasi"}),e.jsx("input",{type:"date",value:m,onChange:r=>O(r.target.value),className:`\r
+                  h-10\r
+                  w-full\r
+                  cursor-pointer\r
+                  rounded-xl\r
+                  border\r
+                  border-slate-200/80\r
+                  bg-slate-50\r
+                  px-3.5\r
+                  text-xs\r
+                  font-bold\r
+                  text-slate-900\r
+                  outline-none\r
+                  transition-all\r
+\r
+                  focus:border-[#5A0B1C]\r
+                  focus:ring-2\r
+                  focus:ring-[#5A0B1C]/15\r
+\r
+                  dark:border-slate-700\r
+                  dark:bg-slate-800\r
+                  dark:text-white\r
+                `})]})]}),e.jsxs("button",{type:"button",onClick:R,disabled:s.length===0,className:`\r
+              flex w-full\r
+              cursor-pointer\r
+              items-center\r
+              justify-center\r
+              gap-2\r
+              rounded-xl\r
+              border\r
+              border-emerald-200/60\r
+              bg-emerald-50\r
+              px-4 py-2.5\r
+              text-xs\r
+              font-bold\r
+              text-emerald-700\r
+              transition-all\r
+\r
+              hover:bg-emerald-100\r
+\r
+              disabled:cursor-not-allowed\r
+              disabled:opacity-50\r
+\r
+              dark:border-emerald-900\r
+              dark:bg-emerald-950/50\r
+              dark:text-emerald-300\r
+\r
+              lg:w-auto\r
+            `,children:[e.jsx(te,{className:`\r
+                h-4 w-4\r
+                shrink-0\r
+                text-emerald-600\r
+              `}),"✓ Barchasini Kelgan Deb Belgilash"]})]})}),l&&e.jsxs("div",{className:`\r
+            flex\r
+            flex-col\r
+            gap-3\r
+            rounded-2xl\r
+            border\r
+            border-[#F0D5DC]\r
+            bg-[#FAF0F2]\r
+            px-4 py-3\r
+\r
+            dark:border-[#5A0B1C]/40\r
+            dark:bg-[#5A0B1C]/15\r
+\r
+            sm:flex-row\r
+            sm:items-center\r
+            sm:justify-between\r
+          `,children:[e.jsxs("div",{className:`\r
+              flex\r
+              min-w-0\r
+              items-center\r
+              gap-3\r
+            `,children:[e.jsx("div",{className:`\r
+                flex h-9 w-9\r
+                shrink-0\r
+                items-center\r
+                justify-center\r
+                rounded-xl\r
+                bg-[#5A0B1C]\r
+                text-white\r
+              `,children:e.jsx(M,{className:`\r
+                  h-4 w-4\r
+                `})}),e.jsxs("div",{className:`\r
+                min-w-0\r
+              `,children:[e.jsx("p",{className:`\r
+                  truncate\r
+                  text-xs\r
+                  font-bold\r
+                  text-slate-900\r
+\r
+                  dark:text-white\r
+                `,children:l.name}),e.jsxs("p",{className:`\r
+                  mt-0.5\r
+                  truncate\r
+                  text-[10px]\r
+                  text-slate-500\r
+                `,children:["O‘qituvchi:"," ",l.teacherName]})]})]}),e.jsxs("div",{className:`\r
+              flex items-center\r
+              gap-2\r
+              text-[10px]\r
+              font-semibold\r
+              text-slate-500\r
+\r
+              sm:text-xs\r
+            `,children:[e.jsx(ae,{className:`\r
+                h-4 w-4\r
+                text-[#5A0B1C] dark:text-[#D9A62E]\r
+              `}),m," • ",s.length," nafar o‘quvchi"]})]}),e.jsxs("div",{className:`\r
+          grid\r
+          grid-cols-2\r
+          gap-3\r
+\r
+          sm:grid-cols-3\r
+\r
+          lg:grid-cols-5\r
+          lg:gap-4\r
+        `,children:[e.jsxs("div",{className:`\r
+            rounded-2xl\r
+            border\r
+            border-slate-200/60\r
+            bg-white\r
+            p-4\r
+            text-center\r
+\r
+            dark:border-slate-800\r
+            dark:bg-slate-900\r
+          `,children:[e.jsx("span",{className:`\r
+              text-[9px]\r
+              font-bold\r
+              uppercase\r
+              tracking-wider\r
+              text-slate-400\r
+\r
+              sm:text-[10px]\r
+            `,children:"Davomat Ko‘rsatkichi"}),e.jsxs("p",{className:`\r
+              mt-1\r
+              text-xl\r
+              font-black\r
+              text-emerald-600\r
+\r
+              dark:text-emerald-400\r
+\r
+              sm:text-2xl\r
+            `,children:[J,"%"]})]}),e.jsxs("div",{className:`\r
+            rounded-2xl\r
+            border\r
+            border-slate-200/60\r
+            bg-white\r
+            p-4\r
+            text-center\r
+\r
+            dark:border-slate-800\r
+            dark:bg-slate-900\r
+          `,children:[e.jsx("span",{className:`\r
+              text-[9px]\r
+              font-bold\r
+              uppercase\r
+              tracking-wider\r
+              text-slate-400\r
+\r
+              sm:text-[10px]\r
+            `,children:"Kelgan"}),e.jsx("p",{className:`\r
+              mt-1\r
+              text-xl\r
+              font-black\r
+              text-emerald-600\r
+\r
+              dark:text-emerald-400\r
+\r
+              sm:text-2xl\r
+            `,children:N})]}),e.jsxs("div",{className:`\r
+            rounded-2xl\r
+            border\r
+            border-slate-200/60\r
+            bg-white\r
+            p-4\r
+            text-center\r
+\r
+            dark:border-slate-800\r
+            dark:bg-slate-900\r
+          `,children:[e.jsx("span",{className:`\r
+              text-[9px]\r
+              font-bold\r
+              uppercase\r
+              tracking-wider\r
+              text-slate-400\r
+\r
+              sm:text-[10px]\r
+            `,children:"Kelmagan"}),e.jsx("p",{className:`\r
+              mt-1\r
+              text-xl\r
+              font-black\r
+              text-rose-600\r
+\r
+              dark:text-rose-400\r
+\r
+              sm:text-2xl\r
+            `,children:z})]}),e.jsxs("div",{className:`\r
+            rounded-2xl\r
+            border\r
+            border-slate-200/60\r
+            bg-white\r
+            p-4\r
+            text-center\r
+\r
+            dark:border-slate-800\r
+            dark:bg-slate-900\r
+          `,children:[e.jsx("span",{className:`\r
+              text-[9px]\r
+              font-bold\r
+              uppercase\r
+              tracking-wider\r
+              text-slate-400\r
+\r
+              sm:text-[10px]\r
+            `,children:"Kechikkan"}),e.jsx("p",{className:`\r
+              mt-1\r
+              text-xl\r
+              font-black\r
+              text-amber-600\r
+\r
+              dark:text-amber-400\r
+\r
+              sm:text-2xl\r
+            `,children:F})]}),e.jsxs("div",{className:`\r
+            col-span-2\r
+            rounded-2xl\r
+            border\r
+            border-slate-200/60\r
+            bg-white\r
+            p-4\r
+            text-center\r
+\r
+            dark:border-slate-800\r
+            dark:bg-slate-900\r
+\r
+            sm:col-span-1\r
+          `,children:[e.jsx("span",{className:`\r
+              text-[9px]\r
+              font-bold\r
+              uppercase\r
+              tracking-wider\r
+              text-slate-400\r
+\r
+              sm:text-[10px]\r
+            `,children:"Sababli"}),e.jsx("p",{className:`\r
+              mt-1\r
+              text-xl\r
+              font-black\r
+              text-[#5A0B1C]\r
+\r
+              dark:text-[#D9A62E]\r
+\r
+              sm:text-2xl\r
+            `,children:H})]})]}),e.jsx("div",{className:`\r
+          space-y-3\r
+\r
+          md:hidden\r
+        `,children:s.length===0?e.jsxs("div",{className:`\r
+              rounded-2xl\r
+              border\r
+              border-dashed\r
+              border-slate-300\r
+              bg-white\r
+              px-4 py-12\r
+              text-center\r
+\r
+              dark:border-slate-700\r
+              dark:bg-slate-900\r
+            `,children:[e.jsx(M,{className:`\r
+                mx-auto\r
+                h-8 w-8\r
+                text-slate-300\r
+              `}),e.jsx("p",{className:`\r
+                mt-3\r
+                text-xs\r
+                font-bold\r
+                text-slate-500\r
+              `,children:"Ushbu guruhda o‘quvchilar mavjud emas."})]}):s.map(r=>{var t,o;const n=i[r.id]??"Present";return e.jsxs("div",{className:`\r
+                    rounded-2xl\r
+                    border\r
+                    border-slate-200/60\r
+                    bg-white\r
+                    p-4\r
+                    shadow-sm\r
+\r
+                    dark:border-slate-800\r
+                    dark:bg-slate-900\r
+                  `,children:[e.jsxs("div",{className:`\r
+                      flex\r
+                      items-center\r
+                      gap-3\r
+                    `,children:[e.jsx("img",{src:r.avatar,alt:r.fullName,className:`\r
+                        h-11 w-11\r
+                        shrink-0\r
+                        rounded-full\r
+                        object-cover\r
+                      `}),e.jsxs("div",{className:`\r
+                        min-w-0\r
+                        flex-1\r
+                      `,children:[e.jsx("p",{className:`\r
+                          truncate\r
+                          text-sm\r
+                          font-bold\r
+                          text-slate-900\r
+\r
+                          dark:text-white\r
+                        `,children:r.fullName}),e.jsx("p",{className:`\r
+                          mt-0.5\r
+                          truncate\r
+                          text-[10px]\r
+                          font-mono\r
+                          text-slate-400\r
+                        `,children:r.id}),e.jsx("p",{className:`\r
+                          mt-0.5\r
+                          text-[10px]\r
+                          text-slate-500\r
+                        `,children:r.phone})]}),e.jsxs("span",{className:`
+                        shrink-0
+                        rounded-full
+                        px-2.5 py-1
+                        text-[9px]
+                        font-bold
+
+                        ${n==="Present"?`
+                              bg-emerald-100
+                              text-emerald-700
+
+                              dark:bg-emerald-950
+                              dark:text-emerald-300
+                            `:n==="Absent"?`
+                              bg-rose-100
+                              text-rose-700
+
+                              dark:bg-rose-950
+                              dark:text-rose-300
+                            `:n==="Late"?`
+                              bg-amber-100
+                              text-amber-700
+
+                              dark:bg-amber-950
+                              dark:text-amber-300
+                            `:`
+                              bg-[#FAF0F2]
+                              text-[#5A0B1C]
+                              border border-[#F0D5DC]
+
+                              dark:bg-[#5A0B1C]/20
+                              dark:border-[#5A0B1C]/30
+                              dark:text-[#D9A62E]
+                            `}
+                      `,children:[(t=u[n])==null?void 0:t.icon," ",(o=u[n])==null?void 0:o.label]})]}),e.jsx("div",{className:`\r
+                      mt-4\r
+                      grid\r
+                      grid-cols-2\r
+                      gap-2\r
+                    `,children:G.map(d=>{var h,k;return e.jsxs("button",{type:"button",onClick:()=>q(r.id,d),className:`
+                            flex
+                            min-h-10
+                            cursor-pointer
+                            items-center
+                            justify-center
+                            rounded-xl
+                            px-3 py-2
+                            text-[10px]
+                            font-bold
+                            transition-all
+
+                            active:scale-[0.97]
+
+                            ${I(d,n)}
+                          `,children:[(h=u[d])==null?void 0:h.icon," ",(k=u[d])==null?void 0:k.label]},d)})})]},r.id)})}),e.jsx("div",{className:`\r
+          hidden\r
+          overflow-hidden\r
+          rounded-2xl\r
+          border\r
+          border-slate-200/60\r
+          bg-white\r
+          p-2\r
+          shadow-sm\r
+\r
+          dark:border-slate-800\r
+          dark:bg-slate-900\r
+\r
+          md:block\r
+        `,children:e.jsx("div",{className:`\r
+            overflow-x-auto\r
+          `,children:e.jsxs("table",{className:`\r
+              w-full\r
+              min-w-[720px]\r
+              text-left\r
+              text-xs\r
+            `,children:[e.jsx("thead",{className:`\r
+                border-b\r
+                border-slate-200/60\r
+                bg-slate-50\r
+                font-bold\r
+                uppercase\r
+                tracking-wider\r
+                text-slate-500\r
+\r
+                dark:border-slate-800\r
+                dark:bg-slate-800/80\r
+              `,children:e.jsxs("tr",{children:[e.jsx("th",{className:`\r
+                    p-3.5\r
+                  `,children:"O‘quvchi FISH"}),e.jsx("th",{className:`\r
+                    p-3.5\r
+                  `,children:"Telefon Raqami"}),e.jsx("th",{className:`\r
+                    p-3.5\r
+                    text-center\r
+                  `,children:"Davomat Holati"})]})}),e.jsx("tbody",{className:`\r
+                divide-y\r
+                divide-slate-100\r
+\r
+                dark:divide-slate-800\r
+              `,children:s.length===0?e.jsx("tr",{children:e.jsx("td",{colSpan:3,className:`\r
+                      p-10\r
+                      text-center\r
+                      font-semibold\r
+                      text-slate-400\r
+                    `,children:"Ushbu guruhda o‘quvchilar mavjud emas."})}):s.map(r=>{const n=i[r.id]??"Present";return e.jsxs("tr",{className:`\r
+                          transition-colors\r
+\r
+                          hover:bg-slate-50/80\r
+\r
+                          dark:hover:bg-slate-800/40\r
+                        `,children:[e.jsx("td",{className:`\r
+                            p-3.5\r
+                          `,children:e.jsxs("div",{className:`\r
+                              flex\r
+                              items-center\r
+                              gap-3\r
+                            `,children:[e.jsx("img",{src:r.avatar,alt:r.fullName,className:`\r
+                                h-9 w-9\r
+                                shrink-0\r
+                                rounded-full\r
+                                object-cover\r
+                              `}),e.jsxs("div",{className:`\r
+                                min-w-0\r
+                              `,children:[e.jsx("span",{className:`\r
+                                  block\r
+                                  max-w-[220px]\r
+                                  truncate\r
+                                  font-bold\r
+                                  text-slate-900\r
+\r
+                                  dark:text-white\r
+                                `,children:r.fullName}),e.jsx("span",{className:`\r
+                                  text-[10px]\r
+                                  font-mono\r
+                                  text-slate-400\r
+                                `,children:r.id})]})]})}),e.jsx("td",{className:`\r
+                            whitespace-nowrap\r
+                            p-3.5\r
+                            font-mono\r
+                            text-slate-500\r
+                          `,children:r.phone}),e.jsx("td",{className:`\r
+                            p-3.5\r
+                          `,children:e.jsx("div",{className:`\r
+                              flex\r
+                              flex-wrap\r
+                              items-center\r
+                              justify-center\r
+                              gap-2\r
+                            `,children:G.map(t=>{var o,d;return e.jsxs("button",{type:"button",onClick:()=>q(r.id,t),className:`
+                                    min-w-[78px]
+                                    cursor-pointer
+                                    rounded-xl
+                                    px-3 py-1.5
+                                    text-[10px]
+                                    font-bold
+                                    transition-all
+
+                                    active:scale-95
+
+                                    ${I(t,n)}
+                                  `,children:[(o=u[t])==null?void 0:o.icon," ",(d=u[t])==null?void 0:d.label]},t)})})})]},r.id)})})]})})})]})};export{me as AttendancePage};
