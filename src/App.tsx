@@ -9,6 +9,7 @@ import { DataLoader } from './components/common/DataLoader';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { PageLoadingFallback } from './components/common/PageLoadingFallback';
+import { ForcePasswordChangeModal } from './components/auth/ForcePasswordChangeModal';
 
 // ─── Public & Payment Pages (Lazy Loaded) ───────────────────────────────────
 const LandingPage = lazy(() => import('./pages/public/LandingPage').then(m => ({ default: m.LandingPage })));
@@ -78,11 +79,15 @@ import { processTelegramUpdates } from './services/telegramService';
 
 function AdminPortalContent() {
   const { activePage, setActivePage } = useCRM();
+  const { currentUser } = useLMS();
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return true;
     return window.innerWidth < 1024;
   });
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+
+  const isSuperAdmin =
+    currentUser?.dbRole === 'super_admin' || currentUser?.dbRole === 'admin';
 
   useEffect(() => {
     document.title = "LUMOS ERP - Boshqaruv Markazi";
@@ -113,7 +118,11 @@ function AdminPortalContent() {
       case 'credentials':
         return <AdminCredentialsPage />;
       case 'audit_settings':
-        return <AdminAuditSettingsPage />;
+        return isSuperAdmin ? (
+          <AdminAuditSettingsPage />
+        ) : (
+          <AdminOverviewPage onNavigateTab={(tabId) => setActivePage(tabId as any)} />
+        );
       case 'students':
         return <StudentsPage />;
       case 'payments':
@@ -511,8 +520,31 @@ function AppContentRouter() {
     }
   }
 
+  // Redirect already authenticated users visiting login hashes straight into their portal
+  const isLoginHash =
+    currentHash === '#/login' ||
+    currentHash === '#/auth' ||
+    currentHash === '#/signin' ||
+    currentHash === '#/admin-login' ||
+    currentHash === '#/student-login';
+
+  useEffect(() => {
+    if (!currentUser || !isLoginHash) return;
+    const targetHash =
+      currentRole === 'teacher'
+        ? '#/teacher'
+        : currentRole === 'student'
+        ? '#/student-portal'
+        : currentRole === 'parent'
+        ? '#/parent'
+        : '#/dashboard';
+    if (window.location.hash.toLowerCase() !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, [currentUser, currentRole, isLoginHash]);
+
   // 3. Authenticated Internal Portal
-  if (currentUser && isPortalRoute) {
+  if (currentUser && (isPortalRoute || isLoginHash)) {
     return (
       <div className="flex flex-col min-h-screen">
         <div className="flex-1 min-h-0">
@@ -522,6 +554,7 @@ function AppContentRouter() {
           {currentRole === 'parent' && <ParentPortalContent />}
         </div>
 
+        <ForcePasswordChangeModal />
         <Toast />
         <PwaInstallPrompt />
       </div>

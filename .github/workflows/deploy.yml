@@ -46,6 +46,20 @@ jobs:
             echo "::error::Missing GitHub Repository Secrets VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY."
             exit 1
           fi
+          node -e '
+            const k = (process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+            if (k.startsWith("sb_secret_")) {
+              console.error("::error::VITE_SUPABASE_ANON_KEY is a Supabase secret key (sb_secret_...). Replace it in GitHub Secrets with sb_publishable_... or legacy anon public key.");
+              process.exit(1);
+            }
+            if (k.startsWith("eyJ") && k.split(".").length === 3) {
+              const p = JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString("utf8"));
+              if (p.role === "service_role") {
+                console.error("::error::VITE_SUPABASE_ANON_KEY is a service_role JWT. Replace it in GitHub Secrets with the public anon/publishable key.");
+                process.exit(1);
+              }
+            }
+          '
 
       - name: Build production bundle
         env:

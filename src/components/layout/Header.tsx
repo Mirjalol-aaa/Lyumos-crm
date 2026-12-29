@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useCRM } from '../../context/CRMContext';
 import { useLMS } from '../../context/LMSContext';
 import { LogoutConfirmModal } from '../modals/LogoutConfirmModal';
+import { formatDbRoleLabel } from '../../lib/authUtils';
 import {
   Search,
   Bell,
@@ -146,10 +147,11 @@ export const Header: React.FC<HeaderProps> = ({
               {/* User text */}
               <div className="hidden sm:flex flex-col text-left">
                 <span className="text-xs font-bold text-[#1F2937] leading-tight">
-                  {currentUser?.name || 'Super Admin'}
+                  {currentUser?.name || 'Administrator'}
                 </span>
                 <span className="text-[11px] text-[#667085] leading-tight mt-0.5">
-                  {currentUser?.email || 'super@lumos.uz'}
+                  {currentUser?.username ? `@${currentUser.username}` : currentUser?.email || ''}{' '}
+                  {currentUser?.dbRole ? `• ${formatDbRoleLabel(currentUser.dbRole)}` : ''}
                 </span>
               </div>
 
@@ -161,10 +163,10 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="absolute right-0 mt-2 w-56 origin-top-right rounded-2xl border border-[#E7E1D8] bg-[#FFFFFF] p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100">
                 <div className="px-3 py-2 border-b border-[#E7E1D8]">
                   <p className="text-xs font-bold text-[#1F2937]">
-                    {currentUser?.name || 'Super Admin'}
+                    {currentUser?.name || 'Administrator'}
                   </p>
                   <p className="text-[11px] text-[#667085]">
-                    {currentUser?.email || 'super@lumos.uz'}
+                    {currentUser?.username ? `@${currentUser.username}` : currentUser?.email || ''}
                   </p>
                 </div>
 

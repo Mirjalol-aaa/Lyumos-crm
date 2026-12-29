@@ -1,7 +1,7 @@
 # LUMOS CRM — Engineering Progress & Architecture Log
 
-Last Updated: 2026-12-25 (Asia/Tashkent)
-Active Branch: `main` (`bf42667` + local workspace upgrades)
+Last Updated: 2026-12-29 (Asia/Tashkent)
+Active Branch: `main` (`6597ce4` + local username-auth & RBAC rebuild)
 Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirjalol-aaa.github.io/Lyumos-crm/#/`
 
 ---
@@ -10,14 +10,11 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
 
 - **Runtime & Tooling:** Node `v22.13.1`, npm `11.1.0`, `gh 2.97.0`, `supabase` CLI not installed locally.
 - **Tech Stack:** React `19.0.1`, TypeScript `~5.8.2`, Vite `^6.2.3`, Tailwind CSS `@tailwindcss/vite` `^4.1.14`, `@supabase/supabase-js` `^2.112.2`, `recharts`, `jspdf`, `xlsx`, `canvas-confetti`, `lucide-react`.
-- **Latest Verified Command Results (after final code edit):**
-  - `npm test` (`node --experimental-strip-types --test "tests/*.test.ts"`): **PASS — exit `0`, 9/9 tests passed, 0 failed, 0 skipped**.
+- **Latest Verified Command Results:**
+  - `npm test` (`node --experimental-strip-types --test "tests/*.test.ts"`): **PASS — exit `0`, 17/17 tests passed (9 CRM utils + 8 Auth/RBAC & Supabase key guard tests), 0 failed, 0 skipped**.
   - `npm run lint` (`tsc --noEmit`): **PASS — exit `0`**.
-  - `npm run build` (`tsc --noEmit && vite build`): **PASS — exit `0`**, `2652` modules transformed in `15.78s`.
-  - `dist/index.html`: `3275` bytes; uses GitHub Pages-compatible relative `./assets/*` and `./manifest.json` / `./favicon.ico` references.
-  - Static security/dialog scan across `src/`:
-    - Remaining `alert()` / `confirm()` / `window.alert` / `window.confirm`: **0 files** (`[]`).
-    - Remaining hardcoded test passwords (`student123`, `teacher123`, `lumos2025`): **0 files** (`[]`).
+  - `npm run build` (`tsc --noEmit && vite build`): **PASS — exit `0`** (`vite.config.ts` fails build immediately if any `VITE_*` var holds `sb_secret_` or `service_role` JWT).
+  - `src/lib/supabase.ts` + `.github/workflows/deploy.yml`: Added runtime and CI fail-closed guards blocking `sb_secret_` / `service_role` keys from browser builds after diagnosing that live GitHub Pages (`index-G16y2e2q.js`) had received an accidental `sb_secret_` key via GitHub Secret `VITE_SUPABASE_ANON_KEY`.
 - **Env Config:**
   - `.env.local` exists locally with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
@@ -50,11 +47,15 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
 
 ### Authentication, Security & Portals
 - `src/data/authCredentials.ts`: Cleared `OFFICIAL_CREDENTIALS = []` (removed all client-side plaintext passwords).
-- `src/types/lms.ts`: Added `'parent'` role plus optional `studentIds` and `branchId` fields.
-- `src/context/LMSContext.tsx`, `src/pages/auth/AdminTeacherLogin.tsx`, `StudentLogin.tsx`: Migrated session hydration and sign-in to `supabase.auth` + `public.profiles` (normalizing UUIDs to business codes via `teachers(code)` / `students(code)`), purged legacy credential caches, locked non-admin role/profile switching.
-- `src/services/lmsService.ts`: Wired lessons, homework tasks, and homework submissions directly to Supabase tables with explicit error propagation.
-- `src/pages/student/StudentDashboardPage.tsx`, `src/pages/teacher/TeacherDashboardPage.tsx`, `src/pages/parent/ParentDashboardPage.tsx` (new), `src/App.tsx`: Locked non-admin switchers, removed fabricated percentage defaults, added parent portal scoped to `currentUser.studentIds`, fixed portal hash routes.
-- `src/components/modals/ImportStudentsModal.tsx`: Removed leftover `student123` credential assignment, replaced 6 `alert()` calls with inline error feedback, kept i18n cancel label.
+- `src/types/lms.ts`: Added `DbUserRole` (`super_admin`, `admin`, `manager`, `teacher`, `student`, `parent`), `ManagedUserRecord`, `username`, `branchIds`, `isActive`, and `mustChangePassword`.
+- `src/lib/authUtils.ts` (new) + `tests/authUtils.test.ts` (new): Pure username normalization/validation, internal auth email builder (`@users.lumos.local`), password strength verification, strict role resolution (never silently downgrades missing/unknown roles to `student`), portal scope gating, hierarchical manager/branch RBAC checks, and CSPRNG temp password generation.
+- `supabase/functions/auth-login/index.ts` (new): Server-side username/phone/email + password login via Supabase Auth (`service_role` lookup only on server), `auth_login_attempts` brute-force lockout (5 attempts -> 15 min lock), active-status enforcement, portal-scope checks, `last_login_at` update, and `'LOGIN'` audit logging.
+- `supabase/functions/admin-users/index.ts` (new) + `src/services/adminUsersService.ts` (new): Authenticated JWT + RBAC-enforced server endpoint for creating username-based accounts (without requiring Gmail), editing usernames/roles/branches/entity links, activating/blocking (`is_active` + Auth ban), resetting temporary passwords without email (`must_change_password`), and safe deletion.
+- `supabase/migrations/20260915000000_username_auth_and_rbac.sql` (new): Non-destructive migration adding `profiles.username` (unique index), `branch_ids`, `is_active`, `must_change_password`, `last_login_at`, `auth_login_attempts` (server-only RLS), non-destructive backfill for legacy admin UUID `2579a451-f91c-4a0f-ab0b-33eccb8d9006`, anti-privilege-escalation `BEFORE UPDATE` trigger on `profiles`, and role/branch-scoped policies on `profiles`, `lessons`, `homework_tasks`, and `homework_submissions`.
+- `src/components/auth/UsernameLoginShell.tsx` (new), `ForcePasswordChangeModal.tsx` (new), `src/pages/auth/AdminTeacherLogin.tsx`, `StudentLogin.tsx`: Switched login screens from forced Gmail/email (`Xodimlar kirishi`) to username (`Login`) + password with show/hide toggle, email-free password recovery guidance, and first-login temporary password update modal.
+- `src/pages/admin/AdminCredentialsPage.tsx`: Rebuilt from localStorage mock array to live Supabase user/login/role/branch/block/reset-password administration via `admin-users` Edge Function.
+- `src/context/LMSContext.tsx` & `src/context/CRMContext.tsx`: Migrated sign-in to `auth-login` + `supabase.auth.setSession`, purged legacy caches, gated private CRM/LMS fetching on active authenticated sessions (`onAuthStateChange` reload on sign-in, clear on sign-out).
+- `src/components/layout/Sidebar.tsx`, `Header.tsx`, `src/pages/public/LandingPage.tsx`, `src/App.tsx`: Updated sidebar/header identity labels (`@username` + role), fixed parent portal links, redirected signed-in users away from `#/login`, added `ForcePasswordChangeModal`, and loaded `ParentDashboardPage` cleanly.
 
 ### CRM & LMS Modules
 - `src/pages/GroupsPage.tsx`, `src/components/modals/AddGroupModal.tsx`: Lumos Light redesign, `so‘m` currency formatting, validation, sorting/filtering, `ConfirmDialog`.
@@ -94,12 +95,17 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
 
 ---
 
-## 5. Production Cutover Blockers & Next Operator Actions
+## 5. Production Cutover & Deployment Steps
 
-Live database changes, Edge Function secret configuration, and remote `git push` / live GitHub Pages deployment require platform credentials and explicit owner approval:
-
-1. **Apply Additive SQL Migration:** Review and execute `supabase/migrations/20260910000000_branches_roles_rls_upgrade.sql` in the Supabase SQL Editor (non-destructive).
-2. **Provision Supabase Auth Users & Profiles:** Create real `auth.users` accounts for admins, branch managers, teachers, students, and parents, and populate matching `public.profiles` rows (`role`, `branch_id`, `teacher_id`, `student_id`, `student_ids`).
-3. **Cut Over Strict Production RLS:** After all accounts are provisioned in `profiles`, remove legacy `anon_all_*` policies and tighten `authenticated_all_access` policies using `public.lumos_current_profile()` so role and branch isolation is enforced at the database layer.
-4. **Deploy Edge Functions & Secrets:** Deploy `create-payme-transaction`, `create-click-invoice`, `payme-webhook`, `click-webhook`, and `ai-assistant`, and configure `PAYME_SECRET_KEY`, `PAYME_MERCHANT_ID`, `CLICK_SECRET_KEY`, `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `GEMINI_API_KEY` (and optional `TELEGRAM_BOT_TOKEN` / Eskiz credentials).
-5. **Configure GitHub Secrets & Deploy:** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in GitHub Repository Secrets, review local diffs (`git status`), push `main`, and verify `.github/workflows/deploy.yml` publishes cleanly to `https://mirjalol-aaa.github.io/Lyumos-crm/#/`.
+1. **Apply Additive SQL Migrations in Order (Supabase SQL Editor):**
+   - Ensure `20260902000000_add_lms_and_roles.sql` and `20260910000000_branches_roles_rls_upgrade.sql` are applied.
+   - Apply `supabase/migrations/20260915000000_username_auth_and_rbac.sql` (non-destructive; adds `username`, `is_active`, `must_change_password`, `auth_login_attempts`, privilege trigger, and role-scoped RLS).
+2. **Deploy New Auth & Existing Edge Functions (`supabase functions deploy`):**
+   - Deploy `auth-login` and `admin-users` alongside `create-payme-transaction`, `create-click-invoice`, `payme-webhook`, `click-webhook`, `ai-assistant`.
+   - Ensure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, plus payment/AI secrets are configured in Supabase Edge Function Secrets.
+3. **Seed/Verify First Super Admin Account:**
+   - Ensure your admin account exists in Supabase **Authentication -> Users** (matching UUID `2579a451-f91c-4a0f-ab0b-33eccb8d9006` or set its `profiles` row `role = 'super_admin'`, `username = 'Mirjalol'`, `is_active = true`). Log in via `#/login` using username + password and provision manager/teacher/student/parent logins in `Foydalanuvchilar`.
+4. **Tighten Legacy Core CRM Table Policies (After Profiles Provisioned):**
+   - Drop legacy `anon_all_*` policies across `teachers`, `groups`, `students`, `payments`, `attendance`, `expenses`, `notifications`, `calendar_events`, `center_settings` and enable `lumos_is_staff_or_manager(branch_id)` policies.
+5. **Sync & Redeploy Hosting:**
+   - Review `git status`, commit & push updated `main`, ensure `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` are set in GitHub Actions Secrets and Vercel Environment Variables, and deploy both GitHub Pages (switching Source to GitHub Actions or updating `gh-pages`) and Vercel Production.

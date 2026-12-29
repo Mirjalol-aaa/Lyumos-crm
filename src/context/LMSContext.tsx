@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import {
+  DbUserRole,
   UserRole,
   Lesson,
   HomeworkTask,
@@ -15,8 +16,16 @@ import {
 } from '../types/lms';
 import { UserCredential } from '../data/authCredentials';
 import { useCRM } from './CRMContext';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase';
 import { formatSupabaseError } from '../lib/crmUtils';
+import {
+  checkScopeCompatibility,
+  generateTemporaryPassword,
+  isAccountActiveForLogin,
+  normalizeDbRole,
+  resolvePortalRole,
+  validatePasswordStrength,
+} from '../lib/authUtils';
 import {
   fetchAllLessons,
   saveLesson as saveLessonApi,
@@ -30,16 +39,23 @@ import {
   calculateLeaderboard,
 } from '../services/lmsService';
 
+const LEGACY_ADMIN_UUID = '2579a451-f91c-4a0f-ab0b-33eccb8d9006';
+
 export interface AuthUser {
   id: string;
+  username: string;
   name: string;
   email: string;
   role: UserRole;
+  dbRole: DbUserRole;
   avatar?: string;
   teacherId?: string;
   studentId?: string;
   studentIds?: string[];
   branchId?: string;
+  branchIds?: string[];
+  isActive: boolean;
+  mustChangePassword: boolean;
 }
 
 interface LMSContextType {
@@ -47,6 +63,8 @@ interface LMSContextType {
   currentRole: UserRole;
   setCurrentRole: (role: UserRole) => void;
   isAuthLoading: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
 
   credentials: UserCredential[];
   addOrUpdateCredential: (cred: UserCredential) => void;
@@ -57,7 +75,13 @@ interface LMSContextType {
     loginInput: string,
     passwordInput: string,
     allowedScope?: 'admin_teacher' | 'student' | 'parent'
-  ) => Promise<{ success: boolean; message?: string; role?: UserRole }>;
+  ) => Promise<{
+    success: boolean;
+    message?: string;
+    role?: UserRole;
+    mustChangePassword?: boolean;
+  }>;
+  changeOwnPassword: (newPassword: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
 
   activeTeacherId: string;
@@ -98,14 +122,28 @@ interface LMSContextType {
 
 const LMSContext = createContext<LMSContextType | undefined>(undefined);
 
-function mapDbRoleToPortalRole(dbRole?: string | null): UserRole {
-  const normalized = (dbRole || '').toLowerCase().trim();
-  if (normalized === 'super_admin' || normalized === 'admin' || normalized === 'manager') {
-    return 'admin';
+async function parseEdgeError(error: any): Promise<{ isMissingFunction: boolean; message: string }> {
+  let message = '';
+  try {
+    if (error?.context && typeof error.context.json === 'function') {
+      const payload = await error.context.json();
+      if (payload?.error) message = String(payload.error);
+    }
+  } catch {
+    // ignore parse failure
   }
-  if (normalized === 'teacher') return 'teacher';
-  if (normalized === 'parent') return 'parent';
-  return 'student';
+
+  const rawMsg = String(error?.message || '');
+  const status = error?.context?.status;
+  const isMissingFunction =
+    status === 404 ||
+    rawMsg.includes('Failed to send a request') ||
+    rawMsg.includes('FunctionsFetchError');
+
+  return {
+    isMissingFunction,
+    message: message || rawMsg || 'Autentifikatsiya serveri xatosi.',
+  };
 }
 
 export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -115,6 +153,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [currentRole, setCurrentRoleState] = useState<UserRole>('student');
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeTeacherId, setActiveTeacherIdState] = useState<string>('');
   const [activeStudentId, setActiveStudentIdState] = useState<string>('');
@@ -125,98 +164,197 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lmsError, setLmsError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  const hydrateUserFromSupabase = useCallback(async (authUser: User | null) => {
-    if (!authUser || !supabase) {
-      setCurrentUser(null);
-      setActiveTeacherIdState('');
-      setActiveStudentIdState('');
-      setIsAuthLoading(false);
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const refreshLmsData = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setLessons([]);
+      setHomeworkTasks([]);
+      setSubmissions([]);
       return;
     }
 
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.user) {
+      setLessons([]);
+      setHomeworkTasks([]);
+      setSubmissions([]);
+      return;
+    }
+
+    setIsLoading(true);
+    setLmsError(null);
     try {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*, teachers(code), students(code)')
-        .eq('id', authUser.id)
-        .maybeSingle();
-
-      const metaRole =
-        typeof authUser.user_metadata?.role === 'string'
-          ? authUser.user_metadata.role
-          : undefined;
-
-      const resolvedRole = mapDbRoleToPortalRole(profile?.role || metaRole || 'student');
-      const fullName =
-        profile?.full_name ||
-        (typeof authUser.user_metadata?.full_name === 'string'
-          ? authUser.user_metadata.full_name
-          : '') ||
-        authUser.email ||
-        'Foydalanuvchi';
-
-      const teacherJoin = Array.isArray((profile as any)?.teachers)
-        ? (profile as any).teachers[0]
-        : (profile as any)?.teachers;
-      const studentJoin = Array.isArray((profile as any)?.students)
-        ? (profile as any).students[0]
-        : (profile as any)?.students;
-
-      const teacherId =
-        teacherJoin?.code ||
-        profile?.teacher_id ||
-        (typeof authUser.user_metadata?.teacher_id === 'string'
-          ? authUser.user_metadata.teacher_id
-          : undefined);
-
-      const studentId =
-        studentJoin?.code ||
-        profile?.student_id ||
-        (typeof authUser.user_metadata?.student_id === 'string'
-          ? authUser.user_metadata.student_id
-          : undefined);
-
-      let studentIds: string[] | undefined = studentId ? [studentId] : undefined;
-      if (Array.isArray(profile?.student_ids) && profile.student_ids.length > 0) {
-        const rawIds = profile.student_ids as string[];
-        const { data: childRows } = await supabase
-          .from('students')
-          .select('id, code')
-          .in('id', rawIds);
-        if (childRows && childRows.length > 0) {
-          studentIds = childRows.map((c: any) => c.code || c.id);
-        } else {
-          studentIds = rawIds;
-        }
-      }
-
-      const mappedUser: AuthUser = {
-        id: authUser.id,
-        name: fullName,
-        email: profile?.email || authUser.email || '',
-        role: resolvedRole,
-        avatar: profile?.avatar || undefined,
-        teacherId,
-        studentId,
-        studentIds,
-        branchId: profile?.branch_id || undefined,
-      };
-
-      setCurrentUser(mappedUser);
-      setCurrentRoleState(resolvedRole);
-      if (teacherId) setActiveTeacherIdState(teacherId);
-      if (studentId) setActiveStudentIdState(studentId);
-      else if (studentIds && studentIds[0]) setActiveStudentIdState(studentIds[0]);
+      const [lRes, hRes, sRes] = await Promise.all([
+        fetchAllLessons(),
+        fetchAllHomeworkTasks(),
+        fetchAllSubmissions(),
+      ]);
+      setLessons(lRes);
+      setHomeworkTasks(hRes);
+      setSubmissions(sRes);
     } catch (err) {
-      console.error('[LMS Auth] Failed to hydrate user profile:', err);
-      setCurrentUser(null);
+      const formatted = formatSupabaseError(err, 'LMS ma’lumotlarini yuklashda xatolik yuz berdi.');
+      setLmsError(formatted.message);
     } finally {
-      setIsAuthLoading(false);
+      setIsLoading(false);
     }
   }, []);
 
+  const hydrateUserFromSupabase = useCallback(
+    async (authUser: User | null): Promise<AuthUser | null> => {
+      if (!authUser || !supabase) {
+        setCurrentUser(null);
+        setActiveTeacherIdState('');
+        setActiveStudentIdState('');
+        setLessons([]);
+        setHomeworkTasks([]);
+        setSubmissions([]);
+        setIsAuthLoading(false);
+        return null;
+      }
+
+      try {
+        const { data: profile, error: profileErr } = await supabase
+          .from('profiles')
+          .select('*, teachers(code), students(code)')
+          .eq('id', authUser.id)
+          .maybeSingle();
+
+        if (profileErr && authUser.id !== LEGACY_ADMIN_UUID) {
+          console.error('[LMS Auth] Profile query error:', profileErr);
+          await supabase.auth.signOut();
+          setAuthError(`Profilni tekshirishda xatolik: ${profileErr.message}`);
+          setCurrentUser(null);
+          return null;
+        }
+
+        if (profile && !isAccountActiveForLogin(profile.is_active)) {
+          await supabase.auth.signOut();
+          setAuthError(
+            'Hisobingiz administrator tomonidan bloklangan. Markaz ma’muriyatiga murojaat qiling.'
+          );
+          setCurrentUser(null);
+          return null;
+        }
+
+        const rawRole =
+          profile?.role ||
+          (typeof authUser.app_metadata?.role === 'string'
+            ? authUser.app_metadata.role
+            : undefined) ||
+          (typeof authUser.user_metadata?.role === 'string'
+            ? authUser.user_metadata.role
+            : undefined) ||
+          (authUser.id === LEGACY_ADMIN_UUID ? 'super_admin' : undefined);
+
+        const dbRole = normalizeDbRole(rawRole);
+        const portalRole = resolvePortalRole(dbRole);
+
+        if (!dbRole || !portalRole) {
+          await supabase.auth.signOut();
+          setAuthError(
+            'Foydalanuvchi profili yoki roli bazada topilmadi. Administratorga murojaat qiling.'
+          );
+          setCurrentUser(null);
+          return null;
+        }
+
+        const fullName =
+          profile?.full_name ||
+          (typeof authUser.user_metadata?.full_name === 'string'
+            ? authUser.user_metadata.full_name
+            : '') ||
+          authUser.email ||
+          'Foydalanuvchi';
+
+        const username =
+          profile?.username ||
+          (typeof authUser.user_metadata?.username === 'string'
+            ? authUser.user_metadata.username
+            : '') ||
+          (authUser.email ? authUser.email.split('@')[0] : '');
+
+        const teacherJoin = Array.isArray((profile as any)?.teachers)
+          ? (profile as any).teachers[0]
+          : (profile as any)?.teachers;
+        const studentJoin = Array.isArray((profile as any)?.students)
+          ? (profile as any).students[0]
+          : (profile as any)?.students;
+
+        const teacherId =
+          teacherJoin?.code ||
+          profile?.teacher_id ||
+          (typeof authUser.user_metadata?.teacher_id === 'string'
+            ? authUser.user_metadata.teacher_id
+            : undefined);
+
+        const studentId =
+          studentJoin?.code ||
+          profile?.student_id ||
+          (typeof authUser.user_metadata?.student_id === 'string'
+            ? authUser.user_metadata.student_id
+            : undefined);
+
+        let studentIds: string[] | undefined = studentId ? [studentId] : undefined;
+        if (Array.isArray(profile?.student_ids) && profile.student_ids.length > 0) {
+          const rawIds = profile.student_ids as string[];
+          const { data: childRows } = await supabase
+            .from('students')
+            .select('id, code')
+            .in('id', rawIds);
+          if (childRows && childRows.length > 0) {
+            studentIds = childRows.map((c: any) => c.code || c.id);
+          } else {
+            studentIds = rawIds;
+          }
+        }
+
+        const branchIds = Array.isArray(profile?.branch_ids)
+          ? (profile.branch_ids as string[]).filter(Boolean)
+          : [];
+        if (profile?.branch_id && !branchIds.includes(profile.branch_id)) {
+          branchIds.unshift(profile.branch_id);
+        }
+
+        const mappedUser: AuthUser = {
+          id: authUser.id,
+          username,
+          name: fullName,
+          email: profile?.email || authUser.email || '',
+          role: portalRole,
+          dbRole,
+          avatar: profile?.avatar || undefined,
+          teacherId,
+          studentId,
+          studentIds,
+          branchId: profile?.branch_id || branchIds[0] || undefined,
+          branchIds,
+          isActive: isAccountActiveForLogin(profile?.is_active),
+          mustChangePassword: Boolean(profile?.must_change_password),
+        };
+
+        setAuthError(null);
+        setCurrentUser(mappedUser);
+        setCurrentRoleState(portalRole);
+        if (teacherId) setActiveTeacherIdState(teacherId);
+        if (studentId) setActiveStudentIdState(studentId);
+        else if (studentIds && studentIds[0]) setActiveStudentIdState(studentIds[0]);
+
+        void refreshLmsData();
+        return mappedUser;
+      } catch (err) {
+        console.error('[LMS Auth] Failed to hydrate user profile:', err);
+        setCurrentUser(null);
+        return null;
+      } finally {
+        setIsAuthLoading(false);
+      }
+    },
+    [refreshLmsData]
+  );
+
   useEffect(() => {
-    // Purge legacy plaintext localStorage auth caches if present
     try {
       localStorage.removeItem('lumos_credentials_db');
       localStorage.removeItem('lyumos_credentials_db');
@@ -257,10 +395,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setCurrentRole = useCallback(
     (role: UserRole) => {
-      if (currentUser?.role !== 'admin') return;
+      if (currentUser?.dbRole !== 'super_admin' && currentUser?.dbRole !== 'admin') return;
       setCurrentRoleState(role);
     },
-    [currentUser?.role]
+    [currentUser?.dbRole]
   );
 
   const setActiveTeacherId = useCallback(
@@ -284,19 +422,9 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser]
   );
 
-  const generatePassword = (): string => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#';
-    let pass = '';
-    const array = new Uint32Array(12);
-    crypto.getRandomValues(array);
-    for (let i = 0; i < array.length; i++) {
-      pass += chars.charAt(array[i] % chars.length);
-    }
-    return pass;
-  };
+  const generatePassword = (): string => generateTemporaryPassword(12);
 
   const addOrUpdateCredential = useCallback((newCred: UserCredential) => {
-    // Store non-secret metadata only; passwords are never persisted client-side
     const sanitized: UserCredential = {
       ...newCred,
       password: '',
@@ -320,87 +448,129 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loginInput: string,
     passwordInput: string,
     allowedScope?: 'admin_teacher' | 'student' | 'parent'
-  ): Promise<{ success: boolean; message?: string; role?: UserRole }> => {
-    const email = loginInput.trim().toLowerCase();
-    const password = passwordInput.trim();
+  ): Promise<{
+    success: boolean;
+    message?: string;
+    role?: UserRole;
+    mustChangePassword?: boolean;
+  }> => {
+    const cleanLogin = loginInput.trim();
+    const password = passwordInput;
 
-    if (!email) {
-      return { success: false, message: 'Iltimos, email manzilini kiriting.' };
+    if (!cleanLogin) {
+      return { success: false, message: 'Iltimos, login nomingizni kiriting.' };
     }
-    if (!password) {
+    if (!password.trim()) {
       return { success: false, message: 'Iltimos, parolni kiriting.' };
     }
 
     if (!isSupabaseConfigured || !supabase) {
       return {
         success: false,
-        message: 'Supabase ulanmagan. Tizimga kirish uchun server ulanishi talab qilinadi.',
+        message:
+          supabaseConfigError ||
+          'Supabase ulanmagan. Tizimga kirish uchun server ulanishi talab qilinadi.',
       };
     }
 
-    if (!email.includes('@')) {
-      return {
-        success: false,
-        message: 'Iltimos, to‘liq email manzilingizni kiriting (masalan: admin@lumos.uz).',
-      };
-    }
+    setAuthError(null);
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      // Primary path: Secure server-side username/phone/email login Edge Function
+      const { data: fnData, error: fnError } = await supabase.functions.invoke('auth-login', {
+        body: {
+          login: cleanLogin,
+          password,
+          scope: allowedScope,
+        },
       });
 
-      if (error || !data.user) {
+      if (!fnError && fnData?.success && fnData?.session) {
+        const { data: sessionRes, error: setSessionErr } = await supabase.auth.setSession({
+          access_token: fnData.session.access_token,
+          refresh_token: fnData.session.refresh_token,
+        });
+
+        if (setSessionErr || !sessionRes?.user) {
+          return {
+            success: false,
+            message: setSessionErr?.message || 'Sessiyani faollashtirib bo‘lmadi.',
+          };
+        }
+
+        const hydrated = await hydrateUserFromSupabase(sessionRes.user);
+        if (!hydrated) {
+          return {
+            success: false,
+            message:
+              'Foydalanuvchi profili yuklanmadi yoki hisob faol emas. Administratorga murojaat qiling.',
+          };
+        }
+
         return {
-          success: false,
-          message:
-            error?.message === 'Invalid login credentials'
-              ? 'Email yoki parol noto‘g‘ri.'
-              : error?.message || 'Tizimga kirishda xatolik yuz berdi.',
+          success: true,
+          role: hydrated.role,
+          mustChangePassword: hydrated.mustChangePassword,
         };
       }
 
-      const { data: profile, error: profileErr } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .maybeSingle();
+      if (fnError) {
+        const parsed = await parseEdgeError(fnError);
 
-      if (profileErr) {
-        await supabase.auth.signOut();
+        if (!parsed.isMissingFunction) {
+          return { success: false, message: parsed.message };
+        }
+
+        // Fallback ONLY if `auth-login` Edge Function is not deployed yet AND user supplied an explicit email
+        if (!cleanLogin.includes('@')) {
+          return {
+            success: false,
+            message:
+              'Username bilan kirish uchun Supabase’da `auth-login` Edge Function joylashtirilishi kerak.',
+          };
+        }
+
+        const { data: directData, error: directErr } = await supabase.auth.signInWithPassword({
+          email: cleanLogin.toLowerCase(),
+          password,
+        });
+
+        if (directErr || !directData.user) {
+          return {
+            success: false,
+            message:
+              directErr?.message === 'Invalid login credentials'
+                ? 'Login yoki parol noto‘g‘ri.'
+                : directErr?.message || 'Tizimga kirishda xatolik yuz berdi.',
+          };
+        }
+
+        const hydrated = await hydrateUserFromSupabase(directData.user);
+        if (!hydrated) {
+          return {
+            success: false,
+            message: 'Foydalanuvchi profili yoki roli topilmadi. Administratorga murojaat qiling.',
+          };
+        }
+
+        const scopeCheck = checkScopeCompatibility(hydrated.role, allowedScope);
+        if (!scopeCheck.ok) {
+          await supabase.auth.signOut();
+          setCurrentUser(null);
+          return { success: false, message: scopeCheck.message };
+        }
+
         return {
-          success: false,
-          message: `Foydalanuvchi profilini tekshirishda xatolik: ${profileErr.message}`,
+          success: true,
+          role: hydrated.role,
+          mustChangePassword: hydrated.mustChangePassword,
         };
       }
 
-      const metaRole =
-        typeof data.user.user_metadata?.role === 'string'
-          ? data.user.user_metadata.role
-          : undefined;
-      const resolvedRole = mapDbRoleToPortalRole(profile?.role || metaRole || 'student');
-
-      if (allowedScope === 'admin_teacher' && (resolvedRole === 'student' || resolvedRole === 'parent')) {
-        await supabase.auth.signOut();
-        return {
-          success: false,
-          message:
-            'Bu kirish oynasi faqat ma’muriyat va o‘qituvchilar uchun. Talaba/ota-onalar portali orqali kiring.',
-        };
-      }
-
-      if (allowedScope === 'student' && (resolvedRole === 'admin' || resolvedRole === 'teacher')) {
-        await supabase.auth.signOut();
-        return {
-          success: false,
-          message:
-            'Ma’muriyat va o‘qituvchilar "Xodimlar portali" orqali kirishi shart.',
-        };
-      }
-
-      await hydrateUserFromSupabase(data.user);
-      return { success: true, role: resolvedRole };
+      return {
+        success: false,
+        message: fnData?.error || 'Login yoki parol noto‘g‘ri.',
+      };
     } catch (err) {
       return {
         success: false,
@@ -412,6 +582,36 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const changeOwnPassword = async (
+    newPassword: string
+  ): Promise<{ success: boolean; message?: string }> => {
+    if (!isSupabaseConfigured || !supabase || !currentUser) {
+      return { success: false, message: 'Avval tizimga kiring.' };
+    }
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.ok) {
+      return { success: false, message: strength.message };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword.trim() });
+    if (error) {
+      return { success: false, message: error.message };
+    }
+
+    try {
+      await supabase
+        .from('profiles')
+        .update({ must_change_password: false })
+        .eq('id', currentUser.id);
+    } catch {
+      // ignore if column not yet migrated
+    }
+
+    setCurrentUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+    return { success: true };
+  };
+
   const logout = async (): Promise<void> => {
     try {
       if (isSupabaseConfigured && supabase) {
@@ -421,40 +621,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(null);
       setActiveTeacherIdState('');
       setActiveStudentIdState('');
-      window.location.hash = '#/';
-    }
-  };
-
-  const refreshLmsData = useCallback(async () => {
-    if (!isSupabaseConfigured) {
       setLessons([]);
       setHomeworkTasks([]);
       setSubmissions([]);
-      return;
+      window.location.hash = '#/';
     }
-
-    setIsLoading(true);
-    setLmsError(null);
-    try {
-      const [lRes, hRes, sRes] = await Promise.all([
-        fetchAllLessons(),
-        fetchAllHomeworkTasks(),
-        fetchAllSubmissions(),
-      ]);
-      setLessons(lRes);
-      setHomeworkTasks(hRes);
-      setSubmissions(sRes);
-    } catch (err) {
-      const formatted = formatSupabaseError(err, 'LMS ma’lumotlarini yuklashda xatolik yuz berdi.');
-      setLmsError(formatted.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshLmsData();
-  }, [refreshLmsData]);
+  };
 
   const addLesson = async (lessonData: Omit<Lesson, 'id' | 'createdAt'>): Promise<Lesson> => {
     const newLesson: Lesson = {
@@ -557,11 +729,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentRole,
         setCurrentRole,
         isAuthLoading,
+        authError,
+        clearAuthError,
         credentials,
         addOrUpdateCredential,
         deleteCredential,
         generatePassword,
         loginWithCredentials,
+        changeOwnPassword,
         logout,
         activeTeacherId,
         setActiveTeacherId,

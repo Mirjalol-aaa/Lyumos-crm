@@ -305,7 +305,7 @@ export const LandingPage: React.FC = () => {
           <div className="hidden sm:flex items-center gap-3 shrink-0">
             {/* Secondary CTA: Compact Luxury Glass Login / Kabinet Button */}
             <a
-              href={currentUser ? (currentRole === 'teacher' ? '#/teacher' : currentRole === 'student' ? '#/student-portal' : '#/dashboard') : '#/login'}
+              href={currentUser ? (currentRole === 'teacher' ? '#/teacher' : currentRole === 'student' ? '#/student-portal' : currentRole === 'parent' ? '#/parent' : '#/dashboard') : '#/login'}
               className="h-10 px-5 rounded-full border border-[#D9A83F]/40 bg-[#16090D]/80 hover:bg-[#D9A83F]/15 hover:border-[#F4D27A] hover:shadow-[0_0_15px_rgba(217,168,63,0.3)] hover:-translate-y-[1px] active:translate-y-0 text-xs font-bold text-[#F8F5EF] hover:text-[#FFE7A3] whitespace-nowrap transition-all duration-300 flex items-center justify-center shadow-[inset_0_1px_2px_rgba(255,255,255,0.08)] cursor-pointer select-none"
             >
               {currentUser ? 'Kabinet' : 'Kirish'}
@@ -393,7 +393,7 @@ export const LandingPage: React.FC = () => {
               </button>
 
               <a
-                href={currentUser ? (currentRole === 'teacher' ? '#/teacher' : currentRole === 'student' ? '#/student-portal' : '#/dashboard') : '#/login'}
+                href={currentUser ? (currentRole === 'teacher' ? '#/teacher' : currentRole === 'student' ? '#/student-portal' : currentRole === 'parent' ? '#/parent' : '#/dashboard') : '#/login'}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="w-full py-2 text-center text-xs font-bold text-[#A9A3A0] hover:text-[#F7F4EE]"
               >

@@ -1,8 +1,18 @@
 export type UserRole = 'admin' | 'teacher' | 'student' | 'parent';
 
+export type DbUserRole =
+  | 'super_admin'
+  | 'admin'
+  | 'manager'
+  | 'teacher'
+  | 'student'
+  | 'parent';
+
 export interface UserProfile {
   id: string;
+  username?: string;
   role: UserRole;
+  dbRole?: DbUserRole;
   fullName: string;
   avatar?: string;
   email: string;
@@ -11,6 +21,27 @@ export interface UserProfile {
   studentId?: string;
   studentIds?: string[];
   branchId?: string;
+  branchIds?: string[];
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+}
+
+export interface ManagedUserRecord {
+  id: string;
+  username: string;
+  fullName: string;
+  dbRole: DbUserRole;
+  email: string;
+  phone?: string;
+  branchId?: string | null;
+  branchIds: string[];
+  teacherId?: string | null;
+  studentId?: string | null;
+  studentIds: string[];
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string;
 }
 
 export interface Lesson {

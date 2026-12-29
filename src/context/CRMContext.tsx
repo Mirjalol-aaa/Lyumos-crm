@@ -24,7 +24,7 @@ import { Branch, AdminUser } from '../types/admin';
 import { INITIAL_BRANCHES } from '../data/branchesData';
 import { INITIAL_ADMINS } from '../data/adminsData';
 
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { migrateSeedDataIfNeeded } from '../services/migrationService';
 import { initialSettings } from '../data/initialData';
 
@@ -818,19 +818,25 @@ export const CRMProvider: React.FC<{
   // REFRESH DATA
   // ───────────────────────────────────────────────────────────────────────────
 
+  const clearPrivateData = useCallback(() => {
+    setStudents([]);
+    setTeachers([]);
+    setGroups([]);
+    setExpenses([]);
+    setNotifications([]);
+    setCalendarEvents([]);
+    setAttendanceRecords([]);
+    setSettings(initialSettings);
+    setError(null);
+  }, []);
+
   const refreshData =
     useCallback(async () => {
       setIsLoading(true);
       setError(null);
 
-      if (!isSupabaseConfigured) {
-        setStudents([]);
-        setTeachers([]);
-        setGroups([]);
-        setExpenses([]);
-        setNotifications([]);
-        setCalendarEvents([]);
-        setAttendanceRecords([]);
+      if (!isSupabaseConfigured || !supabase) {
+        clearPrivateData();
         setError('Supabase ulanmagan. Haqiqiy ma’lumotlarni yuklash uchun ulanish sozlamalarini tekshiring.');
         setIsInitialized(true);
         setIsLoading(false);
@@ -838,6 +844,13 @@ export const CRMProvider: React.FC<{
       }
 
       try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData?.session?.user) {
+          // Unauthenticated public visitor: keep private CRM collections empty
+          clearPrivateData();
+          return;
+        }
+
         if (import.meta.env.VITE_ENABLE_DEMO_SEED === 'true') {
           try {
             await migrateSeedDataIfNeeded();
@@ -864,16 +877,32 @@ export const CRMProvider: React.FC<{
         setIsLoading(false);
       }
 
-    }, [applyCrmData]);
+    }, [applyCrmData, clearPrivateData]);
 
 
   // ───────────────────────────────────────────────────────────────────────────
-  // INITIAL LOAD
+  // INITIAL LOAD & AUTH SESSION SYNC
   // ───────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    refreshData();
-  }, [refreshData]);
+    void refreshData();
+
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        clearPrivateData();
+        setIsInitialized(true);
+        setIsLoading(false);
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        void refreshData();
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, [refreshData, clearPrivateData]);
 
 
   // ───────────────────────────────────────────────────────────────────────────

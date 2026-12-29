@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
     },
     {
       id: 'credentials',
-      label: 'Adminlar',
+      label: 'Foydalanuvchilar',
       icon: ShieldCheck,
     },
     {
@@ -319,7 +319,7 @@ export const Sidebar: React.FC<SidebarNavProps> = ({
                     {currentUser?.name || 'Administrator'}
                   </p>
                   <p className="text-[10px] text-[#F7F0E2]/70 truncate">
-                    {currentUser?.email || 'Tizimga kirilmagan'}
+                    {currentUser?.username ? `@${currentUser.username}` : currentUser?.email || 'Tizimga kirilmagan'}
                   </p>
                 </div>
               )}
