@@ -18,6 +18,17 @@ export function normalizeUsername(raw: string): string {
     .replace(/\s+/g, '');
 }
 
+export function isSafeLoginIdentifier(raw: string): boolean {
+  const normalized = normalizeUsername(raw);
+  if (!normalized || normalized.length > 128) return false;
+  if (/[%*(),\\]/.test(normalized)) return false;
+  return /^[a-z0-9@._+-]+$/.test(normalized);
+}
+
+export function escapeLikeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export function isValidUsername(raw: string): boolean {
   const normalized = normalizeUsername(raw);
   if (!normalized || normalized.includes('@')) return false;

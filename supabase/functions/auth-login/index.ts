@@ -34,6 +34,16 @@ function normalizePhone(input: string): string {
   return input.trim();
 }
 
+function isSafeLoginIdentifier(cleanLogin: string): boolean {
+  if (!cleanLogin || cleanLogin.length > 128) return false;
+  if (/[%*(),\\]/.test(cleanLogin)) return false;
+  return /^[a-z0-9@._+-]+$/.test(cleanLogin);
+}
+
+function escapeLikeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 function mapPortalRole(dbRole?: string | null): 'admin' | 'teacher' | 'student' | 'parent' | null {
   const r = (dbRole || '').toLowerCase().trim();
   if (r === 'super_admin' || r === 'admin' || r === 'manager' || r === 'branch_admin') return 'admin';
@@ -70,6 +80,9 @@ serve(async (req) => {
     }
 
     const cleanLogin = rawLogin.toLowerCase().replace(/\s+/g, '');
+    if (!isSafeLoginIdentifier(cleanLogin)) {
+      return jsonResponse({ success: false, error: 'Login yoki parol noto‘g‘ri.' }, 401);
+    }
     const clientIp = getClientIp(req);
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
@@ -136,25 +149,31 @@ serve(async (req) => {
       }
     };
 
-    // 2. Resolve profile by username, phone, or email (never exposed to anon directly)
+    // 2. Resolve profile by username, phone, or email (exact case-insensitive match without wildcard/filter injection)
     let profile: Record<string, any> | null = null;
+    const escapedLogin = escapeLikeLiteral(cleanLogin);
+
     if (cleanLogin.includes('@')) {
-      const { data } = await adminClient
+      const { data: emailMatches } = await adminClient
         .from('profiles')
         .select('*')
-        .or(`email.ilike.${cleanLogin},username.ilike.${cleanLogin}`)
-        .limit(1)
-        .maybeSingle();
-      profile = data;
+        .ilike('email', escapedLogin)
+        .limit(5);
+      profile =
+        (emailMatches || []).find(
+          (r: any) => (r.email || '').toLowerCase() === cleanLogin
+        ) || null;
     } else {
       const normalizedPhone = normalizePhone(rawLogin);
-      const { data: byUsername } = await adminClient
+      const { data: userMatches } = await adminClient
         .from('profiles')
         .select('*')
-        .ilike('username', cleanLogin)
-        .limit(1)
-        .maybeSingle();
-      profile = byUsername;
+        .ilike('username', escapedLogin)
+        .limit(5);
+      profile =
+        (userMatches || []).find(
+          (r: any) => (r.username || '').toLowerCase() === cleanLogin
+        ) || null;
 
       if (!profile && normalizedPhone) {
         const { data: byPhone } = await adminClient
@@ -168,13 +187,15 @@ serve(async (req) => {
 
       if (!profile) {
         const syntheticEmail = `${cleanLogin.replace(/[^a-z0-9._-]/g, '_')}@${INTERNAL_DOMAIN}`;
-        const { data: bySynthetic } = await adminClient
+        const { data: syntheticMatches } = await adminClient
           .from('profiles')
           .select('*')
-          .ilike('email', syntheticEmail)
-          .limit(1)
-          .maybeSingle();
-        profile = bySynthetic;
+          .ilike('email', escapeLikeLiteral(syntheticEmail))
+          .limit(5);
+        profile =
+          (syntheticMatches || []).find(
+            (r: any) => (r.email || '').toLowerCase() === syntheticEmail
+          ) || null;
       }
     }
 

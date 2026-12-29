@@ -2,6 +2,7 @@
 // Proxies authorized CRM summary queries to Gemini API without exposing keys to the browser.
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -26,10 +27,51 @@ serve(async (req) => {
     }
 
     const authHeader = req.headers.get('Authorization');
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+
     if (!authHeader) {
       return new Response(
         JSON.stringify({ success: false, error: 'Autentifikatsiya talab qilinadi.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
+      );
+    }
+
+    if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'AI xizmati server muhiti to‘liq emas.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 503 }
+      );
+    }
+
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data: userData, error: userErr } = await userClient.auth.getUser();
+    if (userErr || !userData?.user) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Sessiya haqiqiy emas.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
+      );
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('role, is_active')
+      .eq('id', userData.user.id)
+      .maybeSingle();
+
+    if (
+      !profile ||
+      profile.is_active === false ||
+      !['super_admin', 'admin', 'manager', 'teacher'].includes(profile.role)
+    ) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'AI yordamchi faqat faol xodimlar uchun.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
       );
     }
 

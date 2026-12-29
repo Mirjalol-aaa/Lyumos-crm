@@ -29,6 +29,10 @@ function isValidUsername(raw: string): boolean {
   return /^[a-z0-9._-]{3,32}$/.test(u) && /[a-z0-9]/.test(u) && !u.includes('@');
 }
 
+function escapeLikeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 function generateTempPassword(length = 10): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';
   const arr = new Uint32Array(length);
@@ -239,12 +243,14 @@ serve(async (req) => {
         return jsonResponse({ success: false, error: 'Ushbu rol yoki filial uchun huquqingiz yetarli emas.' }, 403);
       }
 
-      const { data: existingUsername } = await adminClient
+      const { data: existingMatches } = await adminClient
         .from('profiles')
-        .select('id')
-        .ilike('username', username)
-        .limit(1)
-        .maybeSingle();
+        .select('id, username')
+        .ilike('username', escapeLikeLiteral(username))
+        .limit(5);
+      const existingUsername = (existingMatches || []).find(
+        (r: any) => (r.username || '').toLowerCase() === username
+      );
 
       if (existingUsername) {
         throw new Error(`"${username}" logini allaqachon band. Boshqa login tanlang.`);
@@ -364,13 +370,15 @@ serve(async (req) => {
       }
 
       if (nextUsername && nextUsername !== (targetProfile.username || '').toLowerCase()) {
-        const { data: dup } = await adminClient
+        const { data: dupMatches } = await adminClient
           .from('profiles')
-          .select('id')
-          .ilike('username', nextUsername)
+          .select('id, username')
+          .ilike('username', escapeLikeLiteral(nextUsername))
           .neq('id', targetId)
-          .limit(1)
-          .maybeSingle();
+          .limit(5);
+        const dup = (dupMatches || []).find(
+          (r: any) => (r.username || '').toLowerCase() === nextUsername
+        );
         if (dup) throw new Error(`"${nextUsername}" logini boshqa foydalanuvchiga biriktirilgan.`);
       }
 

@@ -4,10 +4,12 @@ import {
   buildInternalAuthEmail,
   canManageTargetUser,
   checkScopeCompatibility,
+  escapeLikeLiteral,
   formatDbRoleLabel,
   generateTemporaryPassword,
   isAccountActiveForLogin,
   isBrowserSafeSupabaseKey,
+  isSafeLoginIdentifier,
   isValidUsername,
   normalizeDbRole,
   normalizeUsername,
@@ -15,7 +17,17 @@ import {
   validatePasswordStrength,
 } from '../src/lib/authUtils.ts';
 
-test('normalizeUsername and isValidUsername enforce clean username rules without email', () => {
+test('isSafeLoginIdentifier and escapeLikeLiteral block wildcard/filter injection', () => {
+  assert.equal(isSafeLoginIdentifier('Mirjalol'), true);
+  assert.equal(isSafeLoginIdentifier('dilshod_k'), true);
+  assert.equal(isSafeLoginIdentifier('admin@lumos.uz'), true);
+  assert.equal(isSafeLoginIdentifier('%'), false);
+  assert.equal(isSafeLoginIdentifier('a,email.ilike.b'), false);
+  assert.equal(isSafeLoginIdentifier('admin()'), false);
+  assert.equal(escapeLikeLiteral('dilshod_k%100'), 'dilshod\\_k\\%100');
+});
+
+test('normalizeUsername and isValidUsername validate clean login identifiers', () => {
   assert.equal(normalizeUsername('  Mirjalol '), 'mirjalol');
   assert.equal(isValidUsername('Mirjalol'), true);
   assert.equal(isValidUsername('hadicha_1'), true);

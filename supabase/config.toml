@@ -1,0 +1,22 @@
+project_id = "vgdopenwvkoajbtumcwl"
+
+[functions.auth-login]
+verify_jwt = false
+
+[functions.admin-users]
+verify_jwt = false
+
+[functions.ai-assistant]
+verify_jwt = false
+
+[functions.create-payme-transaction]
+verify_jwt = false
+
+[functions.create-click-invoice]
+verify_jwt = false
+
+[functions.payme-webhook]
+verify_jwt = false
+
+[functions.click-webhook]
+verify_jwt = false

@@ -1,19 +1,24 @@
 # LUMOS CRM — Engineering Progress & Architecture Log
 
 Last Updated: 2026-12-29 (Asia/Tashkent)
-Active Branch: `main` (`6597ce4` + local username-auth & RBAC rebuild)
+Active Branch: `main` (`bc4aa62` + Edge Function JWT/wildcard hardening & `supabase/config.toml`)
 Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirjalol-aaa.github.io/Lyumos-crm/#/`
 
 ---
 
 ## 1. Environment & Verification Snapshot
 
-- **Runtime & Tooling:** Node `v22.13.1`, npm `11.1.0`, `gh 2.97.0`, `supabase` CLI not installed locally.
+- **Runtime & Tooling:** Node `v22.13.1`, npm `11.1.0`, `gh 2.97.0` (unauthenticated), `npx --no-install supabase 3.8.0` (no `SUPABASE_ACCESS_TOKEN`), `vercel` CLI not installed.
 - **Tech Stack:** React `19.0.1`, TypeScript `~5.8.2`, Vite `^6.2.3`, Tailwind CSS `@tailwindcss/vite` `^4.1.14`, `@supabase/supabase-js` `^2.112.2`, `recharts`, `jspdf`, `xlsx`, `canvas-confetti`, `lucide-react`.
 - **Latest Verified Command Results:**
-  - `npm test` (`node --experimental-strip-types --test "tests/*.test.ts"`): **PASS — exit `0`, 17/17 tests passed (9 CRM utils + 8 Auth/RBAC & Supabase key guard tests), 0 failed, 0 skipped**.
+  - `npm test` (`node --experimental-strip-types --test "tests/*.test.ts"`): **PASS — exit `0`, 18/18 tests passed (9 CRM utils + 9 Auth/RBAC, PostgREST wildcard/filter guard & Supabase key guard tests), 0 failed, 0 skipped**.
   - `npm run lint` (`tsc --noEmit`): **PASS — exit `0`**.
-  - `npm run build` (`tsc --noEmit && vite build`): **PASS — exit `0`** (`vite.config.ts` fails build immediately if any `VITE_*` var holds `sb_secret_` or `service_role` JWT).
+  - `npm run build` (`tsc --noEmit && vite build`): **PASS — exit `0`** (`vite.config.ts` fails build immediately if any `VITE_*` var holds `sb_secret_` or `service_role` JWT; `dist/` secret scan found 0 leaked secrets across all built files).
+- **Latest Hardening & DevOps Audit Additions (post-`bc4aa62`):**
+  - Added [`supabase/config.toml`](../supabase/config.toml) pinned to `project_id = "vgdopenwvkoajbtumcwl"` with `verify_jwt = false` on handlers that perform custom CORS / JWT + role checks (`auth-login`, `admin-users`, `ai-assistant`, `create-payme-transaction`, `create-click-invoice`, `payme-webhook`, `click-webhook`).
+  - Hardened [`src/lib/authUtils.ts`](../src/lib/authUtils.ts), [`supabase/functions/auth-login/index.ts`](../supabase/functions/auth-login/index.ts), and [`supabase/functions/admin-users/index.ts`](../supabase/functions/admin-users/index.ts) with `isSafeLoginIdentifier`, `escapeLikeLiteral`, and exact case-insensitive JavaScript matching so `%`, `_`, or PostgREST `.or()` filter syntax cannot inject or enumerate accounts.
+  - Added caller JWT (`userClient.auth.getUser()`) + `profiles` RBAC/relationship enforcement in [`supabase/functions/create-payme-transaction/index.ts`](../supabase/functions/create-payme-transaction/index.ts), [`supabase/functions/create-click-invoice/index.ts`](../supabase/functions/create-click-invoice/index.ts) (active staff, matching student, or linked parent only), and [`supabase/functions/ai-assistant/index.ts`](../supabase/functions/ai-assistant/index.ts) (active `super_admin` / `admin` / `manager` / `teacher` only).
+  - **Live Environment Status & Blocker:** GitHub Pages (`https://mirjalol-aaa.github.io/Lyumos-crm/`) and Vercel (`https://lyumos-crm.vercel.app/`, `https://lumosuz.vercel.app/`) serve clean frontend bundles using only `sb_publishable_...`. However, `OPTIONS` requests to `https://vgdopenwvkoajbtumcwl.supabase.co/functions/v1/{auth-login,admin-users,create-payme-transaction,ai-assistant}` return **HTTP 404** because neither `SUPABASE_ACCESS_TOKEN` nor an interactive `supabase login` session is present in this environment. Edge Function deploys (`supabase functions deploy`) and database migrations (`supabase db push` / SQL Editor) must be executed manually with the owner's Supabase credentials.
   - `src/lib/supabase.ts` + `.github/workflows/deploy.yml`: Added runtime and CI fail-closed guards blocking `sb_secret_` / `service_role` keys from browser builds after diagnosing that live GitHub Pages (`index-G16y2e2q.js`) had received an accidental `sb_secret_` key via GitHub Secret `VITE_SUPABASE_ANON_KEY`.
 - **Env Config:**
   - `.env.local` exists locally with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
@@ -31,7 +36,7 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
 | **Phase 5** | `AdminSchedulePage` (live groups + conflict detection), `AttendancePage` / `TeacherAttendancePage`, `ReceivePaymentModal`, `ExpensesPage` + `AddExpenseModal`, `ReportsPage` + PDF/Excel exports, `AdminGradesPage`, `AdminHomeworkPage`, `AdminCoursesGroupsPage`, `AdminAuditSettingsPage` | Done |
 | **Phase 6** | Portals & integrations: `TeacherDashboardPage`, `StudentDashboardPage` (locked role switchers), `ParentDashboardPage`, `StudentPaymentsPage`, `StudentRewardsPage`, `SettingsPage` UZS enforcement + token security notices, `aiService.ts` + `supabase/functions/ai-assistant` | Done (Edge Function deploy pending) |
 | **Phase 7** | Unit tests (`tests/crmUtils.test.ts`), blocking dialog removal, static security scans, TypeScript strict check | Done |
-| **Phase 8** | Production build (`dist/`), CI/CD workflow (`.github/workflows/deploy.yml`), live GitHub Pages deployment | Build & workflow ready; live push/deploy blocked on GitHub repo authorization & Secrets |
+| **Phase 8** | Production build (`dist/`), CI/CD workflow (`.github/workflows/deploy.yml`), live GitHub Pages deployment | `bc4aa62` live on GitHub Pages + Vercel; post-`bc4aa62` Edge Function hardening ready for push; live Supabase deploy requires owner `SUPABASE_ACCESS_TOKEN` |
 
 ---
 
