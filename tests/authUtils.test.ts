@@ -15,6 +15,7 @@ import {
   isSafeLoginIdentifier,
   isValidUsername,
   normalizeDbRole,
+  normalizeSupabaseUrl,
   normalizeUsername,
   resolvePortalRole,
   validatePasswordStrength,
@@ -194,4 +195,21 @@ test('buildClickSignInput includes merchant_prepare_id strictly on action=1 (Com
     buildClickSignInput({ ...base, actionStr: '1', action: 1 }),
     '991123sectx-uuidprep-uuid25000012026-12-29 12:00:00'
   );
+});
+
+test('normalizeSupabaseUrl strips accidental /rest/v1 or /functions/v1 paths and trailing slashes', () => {
+  assert.equal(
+    normalizeSupabaseUrl('https://vgdopenwvkoajbtumcwl.supabase.co/rest/v1/'),
+    'https://vgdopenwvkoajbtumcwl.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl(' https://vgdopenwvkoajbtumcwl.supabase.co/functions/v1/auth-login '),
+    'https://vgdopenwvkoajbtumcwl.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('https://vgdopenwvkoajbtumcwl.supabase.co/'),
+    'https://vgdopenwvkoajbtumcwl.supabase.co'
+  );
+  assert.equal(normalizeSupabaseUrl('not-a-url'), null);
+  assert.equal(normalizeSupabaseUrl(''), null);
 });

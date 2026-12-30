@@ -176,6 +176,23 @@ export function generateTemporaryPassword(length = 12): string {
   return out;
 }
 
+export function normalizeSupabaseUrl(rawUrl?: string | null): string | null {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    const cleanedPath = parsed.pathname
+      .replace(/\/+(rest|auth|functions|storage|realtime)\/v1(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '');
+    return `${parsed.origin}${cleanedPath}`;
+  } catch {
+    return null;
+  }
+}
+
 export function isBrowserSafeSupabaseKey(rawKey?: string | null): {
   ok: boolean;
   kind: 'empty' | 'sb_secret' | 'service_role_jwt' | 'sb_publishable' | 'anon_jwt' | 'other';

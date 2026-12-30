@@ -1,25 +1,30 @@
 # LUMOS CRM — Engineering Progress & Architecture Log
 
 Last Updated: 2026-12-30 (Asia/Tashkent)
-Active Branch: `main` (`8afe9c7` + full security/RLS/webhook/frontend-bug hardening)
-Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirjalol-aaa.github.io/Lyumos-crm/#/`
+Active Branch: `main` (post-`e4c8f12`)
+Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirjalol-aaa.github.io/Lyumos-crm/#/` / `https://lyumos-crm.vercel.app/#/`
 
 ---
 
 ## 1. Environment & Verification Snapshot
 
-- **Runtime & Tooling:** Node `v22.13.1`, npm `11.1.0`, `gh 2.97.0` (unauthenticated), `npx --no-install supabase 3.8.0` (no `SUPABASE_ACCESS_TOKEN`), `vercel` CLI not installed.
-- **Tech Stack:** React `19.0.1`, TypeScript `~5.8.2`, Vite `^6.2.3`, Tailwind CSS `@tailwindcss/vite` `^4.1.14`, `@supabase/supabase-js` `^2.112.2`, `recharts`, `jspdf`, `xlsx`, `canvas-confetti`, `lucide-react`.
-- **Latest Verified Command Results:**
-  - `npm test` (`node --experimental-strip-types --test "tests/*.test.ts"`): **PASS — exit `0`, 21/21 tests passed (9 CRM utils + 12 Auth/RBAC, CORS allowlist, Click MD5 signature, payment return URL & Supabase key guard tests), 0 failed, 0 skipped**.
-  - `npm run lint` (`tsc --noEmit`): **PASS — exit `0`**.
-  - `npm run build` (`tsc --noEmit && vite build`): **PASS — exit `0`** (`vite.config.ts` blocks any `VITE_*` `sb_secret_`/`service_role` key; `dist/` 85-file scan and last 20-commit Git diff scan found 0 real leaked secrets).
-- **Latest Hardening & DevOps Audit Additions (post-`8afe9c7`):**
-  - Audited remote `vgdopenwvkoajbtumcwl` schema via read-only PostgREST probe: core CRM tables from `20250811` & `20260813` exist (`HTTP 200`), whereas `20260902` (`profiles`, `lessons`, `homework_tasks`, `homework_submissions`), `20260903` (`payment_transactions`), `20260910` (`branches`, `courses`, `applications`, `audit_logs`), and `20260915` (`auth_login_attempts`, RBAC) return **`HTTP 404` (NOT YET APPLIED)**.
-  - Added [`supabase/migrations/20260916000000_rls_multi_tenant_hardening.sql`](../supabase/migrations/20260916000000_rls_multi_tenant_hardening.sql) (atomic brute-force lockout RPCs `lumos_check_and_lock_login`/`lumos_record_failed_login`/`lumos_clear_failed_login`, hardened `profiles` & `homework_submissions` anti-escalation triggers, strict branch-isolated least-privilege RLS across all 18 tables removing `anon_all_*` & `authenticated_all_access`, plus performance indexes) and made [`20260903000000_add_payment_transactions.sql`](../supabase/migrations/20260903000000_add_payment_transactions.sql) idempotent.
-  - Hardened all 7 Edge Functions + [`supabase/functions/_shared/security.ts`](../supabase/functions/_shared/security.ts): origin-allowlist CORS, `cf-connecting-ip`/`x-real-ip` preference + account-wide brute-force lockout, `is_active` check moved after password verification to block enumeration, removed client-writable `user_metadata` role trust, Click Complete (`action=1`) MD5 `merchant_prepare_id` compliance + Payme/Click idempotency + `timingSafeEqual` + `returnUrl` open-redirect validation, and sanitized error responses.
-  - Fixed critical frontend bugs: moved redirect `useEffect` in [`src/App.tsx`](../src/App.tsx) above early returns (fixing React hooks order crash on login), scoped `<TelegramBotPoller />` strictly to active `admin` sessions, removed `user_metadata` role/ID trust from [`LMSContext.tsx`](../src/context/LMSContext.tsx), aligned default theme to `'light'` in [`CRMContext.tsx`](../src/context/CRMContext.tsx)/[`initialData.ts`](../src/data/initialData.ts), deduplicated concurrent `refreshData()`, fixed [`paymentGatewayService.ts`](../src/services/paymentGatewayService.ts) subpath `returnUrl` for GitHub Pages (`/Lyumos-crm/`), made `upsertSettings` throw on DB error in [`crmService.ts`](../src/services/crmService.ts), and removed cross-user `teachers[0]`/`students[0]`/`groups[0]` fallbacks across all teacher/student portal pages & sidebars.
-  - **Vercel Env Finding:** `https://lyumos-crm.vercel.app/` and `https://lumosuz.vercel.app/` bundles confirmed missing `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY`, causing the `"Supabase ulanmagan"` banner on Vercel.
+- **Live Supabase Project:** `vgdopenwvkoajbtumcwl` (`https://vgdopenwvkoajbtumcwl.supabase.co`), **ACTIVE & HEALTHY**.
+  - Remote migrations applied cleanly via Supabase MCP (non-destructive, zero rows lost; preserved `teachers=3, groups=2, students=3, payments=36, attendance=5, users=1`):
+    - `20261230102514_add_lms_and_roles`
+    - `20261230103217_add_payment_transactions`
+    - `20261230103609_branches_roles_rls_base`
+    - `202612301038xx_harden_grants_triggers_fk_indexes`
+  - Seeded `public.profiles` row for legacy admin `2579a451-f91c-4a0f-ab0b-33eccb8d9006` (`admin@lyumos.uz`) with `username = 'mirjalol'`, `role = 'admin'`, `is_active = true`.
+  - All 7 Supabase Edge Functions **DEPLOYED & ACTIVE** (`verify_jwt: false`, internal `userClient.auth.getUser()` / provider signature validation + `_shared/security.ts`):
+    - `auth-login`, `admin-users`, `ai-assistant` (v2), `create-payme-transaction` (v2), `create-click-invoice` (v2), `payme-webhook`, `click-webhook`.
+- **Live Hosting Status:**
+  - **Vercel (`lyumos-crm`):** Added `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` (`sb_publishable_...`), redeployed to `https://lyumos-crm.vercel.app/`. Browser verification confirmed zero console errors, no `"Supabase ulanmagan"` banner, working `auth-login` call (`401 "Login yoki parol noto‘g‘ri."` on invalid probe), and responsive desktop/mobile UI. (`lumosuz.vercel.app` is not under this Vercel team account.)
+  - **GitHub Pages (`https://mirjalol-aaa.github.io/Lyumos-crm/`):** Browser verification caught GitHub Actions secret `VITE_SUPABASE_URL` ending in `/rest/v1/`, causing `auth-login` calls to hit `/rest/v1/functions/v1/auth-login` (HTTP 404). Fixed defensively in `normalizeSupabaseUrl()` (`src/lib/authUtils.ts` + `src/lib/supabase.ts`).
+- **Remaining Owner / Manual Actions:**
+  1. Run the SQL Editor cleanup snippet (in Section 5 below) once in Supabase SQL Editor to drop `profiles_role_check` (enabling `'super_admin'`, `'manager'`, `'parent'`), promote `'mirjalol'` to `'super_admin'`, and drop legacy duplicate `*_admin_access` / `lyumos_admin_all` / `Allow authenticated read payment_transactions` policies.
+  2. Configure Edge Function Secrets for optional integrations (`GEMINI_API_KEY`, `PAYME_MERCHANT_ID`, `PAYME_SECRET_KEY`, `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY`) when activating AI / Payme / Click.
+  3. Enable Leaked Password Protection (HaveIBeenPwned) in Supabase Auth Settings.
+  4. Optional hygiene: remove trailing `/rest/v1/` from GitHub Repository Secret `VITE_SUPABASE_URL` (`https://vgdopenwvkoajbtumcwl.supabase.co`).
 - **Env Config:**
   - `.env.local` exists locally with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
@@ -31,12 +36,12 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
 | :--- | :--- | :--- |
 | **Phase 1** | Repository audit, baseline checks, and initial `docs/LUMOS_PROGRESS.md` | Done |
 | **Phase 2** | Shared foundations: Lumos Light theme default (`#F8F6F2` / `#6F1028` / `#C89B3C`), pure `crmUtils.ts`, `DataLoader`/`Toast`/`NotificationDrawer`/`GlobalSearchModal`/`LogoutConfirmModal`, `Sidebar`/`Header`/`App` routing, awaited `CRMContext` mutations | Done |
-| **Phase 3** | Auth/RBAC hardening (`LMSContext` via Supabase Auth + `profiles`, emptied `authCredentials.ts`, async login UIs), Supabase LMS persistence (`lmsService.ts`), fail-closed Payme/Click checkout & webhooks + `PaymentSuccessPage` verification, additive SQL migration (`20260910000000_branches_roles_rls_upgrade.sql`) | Done (Code complete; live DB apply & Edge Function deploy pending admin access) |
+| **Phase 3** | Auth/RBAC hardening (`LMSContext` via Supabase Auth + `profiles`, emptied `authCredentials.ts`, async login UIs), Supabase LMS persistence (`lmsService.ts`), fail-closed Payme/Click checkout & webhooks + `PaymentSuccessPage` verification, additive SQL migrations | Done (Live DB additive migrations + all 7 Edge Functions deployed) |
 | **Phase 4** | Core modules wired to persisted data: `AdminOverviewPage`, `TeachersPage` + modals, `GroupsPage` + `AddGroupModal`, `StudentsPage` + `AddStudentModal` + `ImportStudentsModal` + `StudentProfileModal`, `AdminBranchesPage`, `AdminCredentialsPage`, `AdminApplicationsPage` + public registration/diagnostic modals | Done |
 | **Phase 5** | `AdminSchedulePage` (live groups + conflict detection), `AttendancePage` / `TeacherAttendancePage`, `ReceivePaymentModal`, `ExpensesPage` + `AddExpenseModal`, `ReportsPage` + PDF/Excel exports, `AdminGradesPage`, `AdminHomeworkPage`, `AdminCoursesGroupsPage`, `AdminAuditSettingsPage` | Done |
-| **Phase 6** | Portals & integrations: `TeacherDashboardPage`, `StudentDashboardPage` (locked role switchers), `ParentDashboardPage`, `StudentPaymentsPage`, `StudentRewardsPage`, `SettingsPage` UZS enforcement + token security notices, `aiService.ts` + `supabase/functions/ai-assistant` | Done (Edge Function deploy pending) |
-| **Phase 7** | Unit tests (`tests/crmUtils.test.ts`), blocking dialog removal, static security scans, TypeScript strict check | Done |
-| **Phase 8** | Production build (`dist/`), CI/CD workflow (`.github/workflows/deploy.yml`), live GitHub Pages deployment | `bc4aa62` live on GitHub Pages + Vercel; post-`bc4aa62` Edge Function hardening ready for push; live Supabase deploy requires owner `SUPABASE_ACCESS_TOKEN` |
+| **Phase 6** | Portals & integrations: `TeacherDashboardPage`, `StudentDashboardPage` (locked role switchers), `ParentDashboardPage`, `StudentPaymentsPage`, `StudentRewardsPage`, `SettingsPage` UZS enforcement + token security notices, `aiService.ts` + `supabase/functions/ai-assistant` | Done (`ai-assistant` Edge Function deployed; `GEMINI_API_KEY` secret optional) |
+| **Phase 7** | Unit tests (`tests/crmUtils.test.ts`, `tests/authUtils.test.ts`), blocking dialog removal, static security scans, TypeScript strict check | Done |
+| **Phase 8** | Production build (`dist/`), CI/CD workflow (`.github/workflows/deploy.yml`), live GitHub Pages & Vercel deployments | Live on GitHub Pages (`mirjalol-aaa.github.io/Lyumos-crm`) & Vercel (`lyumos-crm.vercel.app`) |
 
 ---
 
@@ -95,22 +100,18 @@ Remote Target: `https://github.com/Mirjalol-aaa/Lyumos-crm.git` / `https://mirja
    - `DashboardPage.tsx` is a legacy file not routed in `Sidebar.tsx` (`AdminOverviewPage.tsx` serves as the live dashboard).
 2. **Client-Side Notification Transports:**
    - `telegramService.ts` and `eskizSmsService.ts` still perform requests from the browser when an administrator enters keys in `SettingsPage.tsx`. Moving these calls into Supabase Edge Functions is recommended before multi-user production rollout.
-3. **Runtime Browser Verification Not Performed:**
-   - Unit tests, TypeScript check (`tsc --noEmit`), and Vite production build succeeded, while interactive live browser clicks against a running Supabase project and Edge Functions have not been executed in this environment.
+3. **Authenticated Dashboard Mutation Flows (Manual Credentials Required):**
+   - Public login pages, role switches, invalid-login error handling (`401`), anon RLS blocking (`401` on private tables), and all 7 Edge Function endpoints were verified live. Authenticated in-portal CRUD clicks (creating students, grading homework, Payme/Click live transactions) require the owner's password and integration secrets.
 
 ---
 
-## 5. Production Cutover & Deployment Steps
+## 5. Remaining Owner / Production Checklist
 
-1. **Apply Additive SQL Migrations in Order (Supabase SQL Editor):**
-   - Ensure `20260902000000_add_lms_and_roles.sql` and `20260910000000_branches_roles_rls_upgrade.sql` are applied.
-   - Apply `supabase/migrations/20260915000000_username_auth_and_rbac.sql` (non-destructive; adds `username`, `is_active`, `must_change_password`, `auth_login_attempts`, privilege trigger, and role-scoped RLS).
-2. **Deploy New Auth & Existing Edge Functions (`supabase functions deploy`):**
-   - Deploy `auth-login` and `admin-users` alongside `create-payme-transaction`, `create-click-invoice`, `payme-webhook`, `click-webhook`, `ai-assistant`.
-   - Ensure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, plus payment/AI secrets are configured in Supabase Edge Function Secrets.
-3. **Seed/Verify First Super Admin Account:**
-   - Ensure your admin account exists in Supabase **Authentication -> Users** (matching UUID `2579a451-f91c-4a0f-ab0b-33eccb8d9006` or set its `profiles` row `role = 'super_admin'`, `username = 'Mirjalol'`, `is_active = true`). Log in via `#/login` using username + password and provision manager/teacher/student/parent logins in `Foydalanuvchilar`.
-4. **Tighten Legacy Core CRM Table Policies (After Profiles Provisioned):**
-   - Drop legacy `anon_all_*` policies across `teachers`, `groups`, `students`, `payments`, `attendance`, `expenses`, `notifications`, `calendar_events`, `center_settings` and enable `lumos_is_staff_or_manager(branch_id)` policies.
-5. **Sync & Redeploy Hosting:**
-   - Review `git status`, commit & push updated `main`, ensure `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` are set in GitHub Actions Secrets and Vercel Environment Variables, and deploy both GitHub Pages (switching Source to GitHub Actions or updating `gh-pages`) and Vercel Production.
+1. **One-Time Supabase SQL Editor Cleanup (to unlock `super_admin` / `manager` / `parent` roles & remove legacy duplicate policies):**
+   Run the non-additive cleanup block in Supabase Dashboard -> SQL Editor (dropping `profiles_role_check`, updating `2579a451-f91c-4a0f-ab0b-33eccb8d9006` from `'admin'` to `'super_admin'`, and dropping legacy `*_admin_access` / `lyumos_admin_all` / `Allow authenticated read payment_transactions` / duplicate index `payments_student_month_unique`). Until then, `'mirjalol'` logs in cleanly with `'admin'` full privileges.
+2. **Optional Integration Secrets (Supabase -> Edge Functions -> Secrets):**
+   Configure `GEMINI_API_KEY`, `PAYME_MERCHANT_ID`, `PAYME_SECRET_KEY`, `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, and `CLICK_SECRET_KEY` when activating AI Assistant, Payme, or Click.
+3. **Supabase Auth Security Setting:**
+   Enable **Leaked Password Protection** in Supabase Dashboard -> Authentication -> Providers / Security.
+4. **GitHub Secret Hygiene (Optional):**
+   Clean `VITE_SUPABASE_URL` in GitHub Repository Secrets from `https://vgdopenwvkoajbtumcwl.supabase.co/rest/v1/` to `https://vgdopenwvkoajbtumcwl.supabase.co` (`normalizeSupabaseUrl()` already handles this automatically in code).

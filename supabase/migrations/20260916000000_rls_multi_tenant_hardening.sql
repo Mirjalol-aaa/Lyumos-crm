@@ -473,6 +473,17 @@ REVOKE ALL ON FUNCTION public.lumos_task_group(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.lumos_student_enrolled_in_group(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.lumos_can_student_submit_task(uuid, uuid) FROM PUBLIC, anon;
 
+REVOKE ALL ON FUNCTION public.lumos_protect_profile_privilege_columns() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.lumos_protect_homework_submission_fields() FROM PUBLIC, anon, authenticated;
+
+DO $$
+BEGIN
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated;
+  END IF;
+END
+$$;
+
 GRANT EXECUTE ON FUNCTION public.lumos_current_profile() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.lumos_is_active_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.lumos_is_branch_manager_for(uuid) TO authenticated;
@@ -507,6 +518,7 @@ BEGIN
       EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
       EXECUTE format('DROP POLICY IF EXISTS authenticated_all_access ON public.%I', t);
       EXECUTE format('DROP POLICY IF EXISTS lyumos_admin_all ON public.%I', t);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_admin_access', t);
       EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'anon_all_' || t, t);
       IF t NOT IN ('courses', 'applications') THEN
         EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', t);
@@ -516,8 +528,9 @@ BEGIN
 END
 $$;
 
--- Server-only brute-force table lock
+-- Server-only brute-force table lock & insert-only anon leads
 REVOKE ALL ON TABLE public.auth_login_attempts FROM anon, authenticated;
+REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON TABLE public.applications FROM anon;
 
 -- ─── PROFILES ───────────────────────────────────────────────────────────────
 DROP POLICY IF EXISTS profiles_select_own_or_admin ON public.profiles;
@@ -882,13 +895,58 @@ CREATE POLICY homework_submissions_admin_delete ON public.homework_submissions
 
 CREATE INDEX IF NOT EXISTS idx_students_group_id ON public.students(group_id);
 CREATE INDEX IF NOT EXISTS idx_students_branch_id ON public.students(branch_id);
+CREATE INDEX IF NOT EXISTS idx_students_teacher_id ON public.students(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_groups_teacher_id ON public.groups(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_groups_branch_id ON public.groups(branch_id);
 CREATE INDEX IF NOT EXISTS idx_payments_student_id ON public.payments(student_id);
+CREATE INDEX IF NOT EXISTS idx_payments_branch_id ON public.payments(branch_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_group_date ON public.attendance(group_id, date);
+CREATE INDEX IF NOT EXISTS idx_attendance_branch_id ON public.attendance(branch_id);
+CREATE INDEX IF NOT EXISTS idx_homework_tasks_teacher_id ON public.homework_tasks(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_homework_submissions_graded_by ON public.homework_submissions(graded_by);
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON public.expenses(date);
+CREATE INDEX IF NOT EXISTS idx_expenses_branch_id ON public.expenses(branch_id);
+CREATE INDEX IF NOT EXISTS idx_teachers_branch_id ON public.teachers(branch_id);
+CREATE INDEX IF NOT EXISTS idx_courses_branch_id ON public.courses(branch_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_branch_id ON public.audit_logs(branch_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON public.audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_applications_created_at ON public.applications(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_applications_branch_id ON public.applications(branch_id);
+
+-- ============================================================================
+-- 6. ENSURE LEGACY SUPER ADMIN HAS `mirjalol` USERNAME WHEN AVAILABLE
+-- ============================================================================
+
+INSERT INTO public.profiles (id, role, full_name, email, username, is_active, must_change_password)
+SELECT
+  u.id,
+  'super_admin',
+  COALESCE(NULLIF(u.raw_user_meta_data->>'full_name', ''), 'Mirjalol'),
+  u.email,
+  CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM public.profiles p2 WHERE lower(p2.username) = 'mirjalol' AND p2.id <> u.id
+    )
+    THEN 'mirjalol'
+    ELSE lower(COALESCE(NULLIF(split_part(u.email, '@', 1), ''), 'admin'))
+  END,
+  true,
+  false
+FROM auth.users u
+WHERE u.id = '2579a451-f91c-4a0f-ab0b-33eccb8d9006'::uuid
+ON CONFLICT (id) DO UPDATE
+SET
+  role = 'super_admin',
+  is_active = true,
+  username = CASE
+    WHEN (public.profiles.username IS NULL OR public.profiles.username = 'admin')
+      AND NOT EXISTS (
+        SELECT 1 FROM public.profiles p2 WHERE lower(p2.username) = 'mirjalol' AND p2.id <> public.profiles.id
+      )
+    THEN 'mirjalol'
+    ELSE public.profiles.username
+  END;
 
 NOTIFY pgrst, 'reload schema';
 

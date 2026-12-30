@@ -16,21 +16,11 @@ serve(async (req) => {
   }
 
   try {
-    const apiKey = Deno.env.get('GEMINI_API_KEY');
-    if (!apiKey) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: 'GEMINI_API_KEY server muhitida sozlanmagan.',
-        }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 503 }
-      );
-    }
-
     const authHeader = req.headers.get('Authorization');
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const apiKey = Deno.env.get('GEMINI_API_KEY');
 
     if (!authHeader) {
       return new Response(
@@ -73,6 +63,16 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ success: false, error: 'AI yordamchi faqat faol xodimlar uchun.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+      );
+    }
+
+    if (!apiKey) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'GEMINI_API_KEY server muhitida sozlanmagan.',
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 503 }
       );
     }
 

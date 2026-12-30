@@ -27,20 +27,17 @@ serve(async (req) => {
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
     const authHeader = req.headers.get('Authorization');
 
-    if (!serviceId || !merchantId || !supabaseUrl || !serviceRoleKey || !anonKey) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: 'Click server konfiguratsiyasi (CLICK_SERVICE_ID / CLICK_MERCHANT_ID) sozlanmagan.',
-        }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
-      );
-    }
-
     if (!authHeader) {
       return new Response(
         JSON.stringify({ success: false, error: 'Avtorizatsiya talab qilinadi.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
+      );
+    }
+
+    if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Server konfiguratsiyasi to‘liq emas.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
       );
     }
 
@@ -53,6 +50,16 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ success: false, error: 'Sessiya yaroqsiz. Qayta tizimga kiring.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
+      );
+    }
+
+    if (!serviceId || !merchantId) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Click server konfiguratsiyasi (CLICK_SERVICE_ID / CLICK_MERCHANT_ID) sozlanmagan.',
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
       );
     }
 

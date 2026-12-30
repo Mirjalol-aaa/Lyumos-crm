@@ -1,13 +1,16 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { isBrowserSafeSupabaseKey } from './authUtils';
+import { isBrowserSafeSupabaseKey, normalizeSupabaseUrl } from './authUtils';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseUrl = normalizeSupabaseUrl(rawSupabaseUrl);
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 const keyCheck = isBrowserSafeSupabaseKey(supabaseAnonKey);
 
-export const supabaseConfigError: string | null = !supabaseUrl
+export const supabaseConfigError: string | null = !rawSupabaseUrl?.trim()
   ? 'VITE_SUPABASE_URL sozlanmagan.'
+  : !supabaseUrl
+  ? 'VITE_SUPABASE_URL formati noto‘g‘ri.'
   : !keyCheck.ok
   ? keyCheck.reason || 'VITE_SUPABASE_ANON_KEY yaroqsiz.'
   : null;
