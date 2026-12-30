@@ -90,23 +90,30 @@ export async function fetchAllCrmData(): Promise<CrmData> {
   ] = await Promise.all([
     client
       .from('teachers')
-      .select('*'),
+      .select('*')
+      .limit(1000),
 
     client
       .from('groups')
-      .select('*'),
+      .select('*')
+      .limit(1000),
 
     client
       .from('students')
-      .select('*'),
+      .select('*')
+      .limit(2000),
 
     client
       .from('payments')
-      .select('*'),
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(5000),
 
     client
       .from('expenses')
-      .select('*'),
+      .select('*')
+      .order('date', { ascending: false })
+      .limit(3000),
 
     client
       .from('notifications')
@@ -118,7 +125,8 @@ export async function fetchAllCrmData(): Promise<CrmData> {
       .order(
         'id',
         { ascending: false }
-      ),
+      )
+      .limit(200),
 
     client
       .from('calendar_events')
@@ -126,7 +134,8 @@ export async function fetchAllCrmData(): Promise<CrmData> {
       .order(
         'date',
         { ascending: true }
-      ),
+      )
+      .limit(500),
 
     client
       .from('attendance')
@@ -134,7 +143,8 @@ export async function fetchAllCrmData(): Promise<CrmData> {
       .order(
         'date',
         { ascending: false }
-      ),
+      )
+      .limit(5000),
 
     client
       .from('center_settings')

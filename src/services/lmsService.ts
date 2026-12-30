@@ -36,7 +36,8 @@ export async function fetchAllLessons(): Promise<Lesson[]> {
   const { data, error } = await client
     .from('lessons')
     .select('*, groups(code), teachers(code)')
-    .order('lesson_number', { ascending: true });
+    .order('lesson_number', { ascending: true })
+    .limit(2000);
 
   if (error) {
     throw formatSupabaseError(error, 'Darslarni bazadan yuklashda xatolik yuz berdi.');
@@ -117,7 +118,8 @@ export async function fetchAllHomeworkTasks(): Promise<HomeworkTask[]> {
   const { data, error } = await client
     .from('homework_tasks')
     .select('*, groups(code), teachers(code), lessons(code)')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(2000);
 
   if (error) {
     throw formatSupabaseError(error, 'Uyga vazifalarni bazadan yuklashda xatolik yuz berdi.');
@@ -212,7 +214,8 @@ export async function fetchAllSubmissions(): Promise<HomeworkSubmission[]> {
   const { data, error } = await client
     .from('homework_submissions')
     .select('*, homework_tasks(code, title, max_score), students(code, full_name, avatar)')
-    .order('submitted_at', { ascending: false });
+    .order('submitted_at', { ascending: false })
+    .limit(3000);
 
   if (error) {
     throw formatSupabaseError(error, 'Vazifa topshiriqlarini bazadan yuklashda xatolik yuz berdi.');

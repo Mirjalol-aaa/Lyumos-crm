@@ -68,7 +68,8 @@ export const AdminApplicationsPage: React.FC = () => {
       const { data, error } = await supabase
         .from('applications')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(500);
 
       if (error) {
         throw formatSupabaseError(

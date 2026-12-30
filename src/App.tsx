@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Toast } from './components/common/Toast';
 import { Menu, Sun, Moon, Globe } from 'lucide-react';
 
@@ -577,40 +577,55 @@ function AppContentRouter() {
 function TelegramBotPoller() {
   const { settings, students, groups } = useCRM();
   const { currentUser } = useLMS();
+  const latestRef = useRef({
+    students,
+    groups,
+    centerName: settings.centerName,
+    phone: settings.phone,
+  });
+  latestRef.current = {
+    students,
+    groups,
+    centerName: settings.centerName,
+    phone: settings.phone,
+  };
 
   useEffect(() => {
     const token = settings.telegramBotToken;
     if (!token || currentUser?.role !== 'admin') return;
 
     let isSubscribed = true;
+    let isPolling = false;
 
     const poll = async () => {
+      if (!isSubscribed || isPolling) return;
+      isPolling = true;
       try {
         await processTelegramUpdates({
           botToken: token,
-          students,
-          groups,
-          centerName: settings.centerName,
-          centerPhone: settings.phone,
+          students: latestRef.current.students,
+          groups: latestRef.current.groups,
+          centerName: latestRef.current.centerName,
+          centerPhone: latestRef.current.phone,
         });
       } catch {
         // silent
+      } finally {
+        isPolling = false;
       }
     };
 
-    poll();
+    void poll();
 
     const interval = setInterval(() => {
-      if (isSubscribed) {
-        poll();
-      }
+      void poll();
     }, 10000);
 
     return () => {
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [currentUser?.role, settings.telegramBotToken, settings.centerName, settings.phone, students, groups]);
+  }, [currentUser?.role, settings.telegramBotToken]);
 
   return null;
 }

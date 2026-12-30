@@ -4,6 +4,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import {
@@ -166,44 +167,63 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
+  const refreshLmsInFlightRef = useRef<Promise<void> | null>(null);
+  const lastHydratedUserIdRef = useRef<string | null>(null);
+
   const refreshLmsData = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) {
-      setLessons([]);
-      setHomeworkTasks([]);
-      setSubmissions([]);
-      return;
+    if (refreshLmsInFlightRef.current) {
+      return refreshLmsInFlightRef.current;
     }
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (!sessionData?.session?.user) {
-      setLessons([]);
-      setHomeworkTasks([]);
-      setSubmissions([]);
-      return;
-    }
+    const task = (async () => {
+      if (!isSupabaseConfigured || !supabase) {
+        setLessons([]);
+        setHomeworkTasks([]);
+        setSubmissions([]);
+        return;
+      }
 
-    setIsLoading(true);
-    setLmsError(null);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData?.session?.user) {
+        setLessons([]);
+        setHomeworkTasks([]);
+        setSubmissions([]);
+        return;
+      }
+
+      setIsLoading(true);
+      setLmsError(null);
+      try {
+        const [lRes, hRes, sRes] = await Promise.all([
+          fetchAllLessons(),
+          fetchAllHomeworkTasks(),
+          fetchAllSubmissions(),
+        ]);
+        setLessons(lRes);
+        setHomeworkTasks(hRes);
+        setSubmissions(sRes);
+      } catch (err) {
+        const formatted = formatSupabaseError(err, 'LMS ma’lumotlarini yuklashda xatolik yuz berdi.');
+        setLmsError(formatted.message);
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+
+    refreshLmsInFlightRef.current = task;
     try {
-      const [lRes, hRes, sRes] = await Promise.all([
-        fetchAllLessons(),
-        fetchAllHomeworkTasks(),
-        fetchAllSubmissions(),
-      ]);
-      setLessons(lRes);
-      setHomeworkTasks(hRes);
-      setSubmissions(sRes);
-    } catch (err) {
-      const formatted = formatSupabaseError(err, 'LMS ma’lumotlarini yuklashda xatolik yuz berdi.');
-      setLmsError(formatted.message);
+      await task;
     } finally {
-      setIsLoading(false);
+      if (refreshLmsInFlightRef.current === task) {
+        refreshLmsInFlightRef.current = null;
+      }
     }
   }, []);
 
   const hydrateUserFromSupabase = useCallback(
     async (authUser: User | null): Promise<AuthUser | null> => {
       if (!authUser || !supabase) {
+        lastHydratedUserIdRef.current = null;
         setCurrentUser(null);
         setActiveTeacherIdState('');
         setActiveStudentIdState('');
@@ -320,6 +340,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mustChangePassword: Boolean(profile?.must_change_password),
         };
 
+        lastHydratedUserIdRef.current = authUser.id;
         setAuthError(null);
         setCurrentUser(mappedUser);
         setCurrentRoleState(portalRole);
@@ -367,8 +388,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event: string, session: Session | null) => {
+      (event: string, session: Session | null) => {
         if (!mounted) return;
+        if (event === 'INITIAL_SESSION') return;
+        if (event === 'TOKEN_REFRESHED' && session?.user?.id === lastHydratedUserIdRef.current) {
+          return;
+        }
         void hydrateUserFromSupabase(session?.user ?? null);
       }
     );
